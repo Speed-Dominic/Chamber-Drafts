@@ -1,65 +1,469 @@
-
-name: Build CHAMBER DRAFT for Windows
+name: Build Windows EXE
 
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
-    paths:
-      - 'src/**'
-      - 'server/**'
-      - 'public/**'
-      - 'src-tauri/**'
-      - 'package.json'
-      - 'package-lock.json'
-      - 'vite.config.*'
-      - '.github/workflows/build-windows.yml'
+    branches: [main, master]
+    tags: ['v*']
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: build-windows-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-windows:
-    name: Build Windows EXE
     runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
-          cache: npm
+          node-version: 22
 
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+      - name: Setup Bun (honours bun.lock)
+        uses: oven-sh/setup-bun@v2
+        continue-on-error: true
 
-      - name: Cache Rust dependencies
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: |
-            src-tauri -> src-tauri/target
-
-      - name: Install Node dependencies
-        run: npm ci
-
-      - name: Verify Tauri configuration
-        shell: pwsh
+      - name: Verify project files
         run: |
-          if (!(Test-Path "src-tauri/tauri.conf.json")) {
-            throw "Tauri is not configured. Add the Tauri desktop configuration before building."
+          # Repo may contain vite_config.ts instead of vite.config.ts
+          if [ ! -f vite.config.ts ] && [ -f vite_config.ts ]; then
+            cp vite_config.ts vite.config.ts
+            echo "Copied vite_config.ts -> vite.config.ts"
+          fi
+          missing=0
+          for f in package.json index.html server.ts vite.config.ts src/main.tsx; do
+            if [ ! -f "$f" ]; then
+              echo "::error::Required file missing from repository: $f"
+              missing=1
+            fi
+          done
+          if ! ls server/templateCloner.* >/dev/null 2>&1; then
+            echo "::error::Required file missing from repository: server/templateCloner.ts"
+            missing=1
+          fi
+          if [ "$missing" -ne 0 ]; then
+            echo "::error::Upload the whole project (including the src/ and server/ folders) to GitHub."
+            exit 1
+          fi
+
+      - name: Compute app version
+        run: |
+          V="1.0.${GITHUB_RUN_NUMBER}"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            T="${GITHUB_REF_NAME#v}"
+            if [[ "$T" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$ ]]; then
+              V="$T"
+            fi
+          fi
+          echo "APP_VERSION=$V" >> "$GITHUB_ENV"
+          echo "Building version $V"
+
+      - name: Install dependencies
+        run: |
+          installed=0
+          if command -v bun >/dev/null 2>&1 && [ -f bun.lock ]; then
+            if bun install --frozen-lockfile || bun install; then
+              installed=1
+            else
+              echo "::warning::bun install failed, falling back to npm"
+            fi
+          fi
+          if [ "$installed" -ne 1 ]; then
+            rm -rf node_modules
+            npm install --no-audit --no-fund --legacy-peer-deps
+          fi
+          if [ ! -d node_modules/vite ]; then
+            echo "::error::vite was not installed"
+            exit 1
+          fi
+          if [ ! -d node_modules/esbuild ]; then
+            npm install --no-save --no-audit --no-fund --legacy-peer-deps esbuild@0.25
+          fi
+
+      - name: Build frontend (vite build)
+        run: |
+          npx --no-install vite build
+          if [ ! -f dist/index.html ]; then
+            echo "::error::vite build did not produce dist/index.html"
+            exit 1
+          fi
+
+      - name: Bundle server.ts into a single file
+        run: |
+          # Bind the server to localhost only (this patch exists only on the CI copy)
+          sed -i "s/app.listen(PORT, '0.0.0.0'/app.listen(PORT, '127.0.0.1'/" server.ts
+          if ! grep -q "'127.0.0.1'" server.ts; then
+            echo "::warning::Could not restrict server to 127.0.0.1; it will listen on all interfaces."
+          fi
+
+          # The Vite dev server is never used in the packaged app, so stub it out
+          mkdir -p .ci desktop
+          cat > .ci/vite-stub.mjs <<'EOF'
+          export async function createServer() {
+            throw new Error('The Vite dev server is not available in the packaged app.');
+          }
+          export default { createServer };
+          EOF
+
+          npx --no-install esbuild server.ts \
+            --bundle --platform=node --format=esm --target=node20 \
+            --outfile=desktop/server.mjs \
+            --alias:vite=./.ci/vite-stub.mjs \
+            --external:bufferutil --external:utf-8-validate --external:encoding \
+            --banner:js="import { createRequire as __chamberCreateRequire } from 'module'; const require = __chamberCreateRequire(import.meta.url);" \
+            --log-level=warning
+
+          test -s desktop/server.mjs || { echo "::error::Server bundle is empty"; exit 1; }
+          ls -la desktop
+
+      - name: Stage Electron wrapper
+        run: |
+          mkdir -p desktop/dist
+          cp -r dist/. desktop/dist/
+
+          # Optional custom icon: put icon.ico (256x256) in the repo root or build/
+          mkdir -p desktop/build
+          if [ -f build/icon.ico ]; then cp build/icon.ico desktop/build/icon.ico; fi
+          if [ -f icon.ico ]; then cp icon.ico desktop/build/icon.ico; fi
+
+          cat > desktop/package.json <<'EOF'
+          {
+            "name": "chamber-draft",
+            "productName": "CHAMBER DRAFT",
+            "version": "__APP_VERSION__",
+            "description": "CHAMBER DRAFT - Legal Drafting Chamber",
+            "author": "CHAMBER DRAFT",
+            "main": "main.cjs",
+            "private": true,
+            "devDependencies": {
+              "electron": "^38.0.0",
+              "electron-builder": "^26.0.12"
+            },
+            "build": {
+              "appId": "com.chamberdraft.app",
+              "productName": "CHAMBER DRAFT",
+              "asar": false,
+              "directories": { "output": "release", "buildResources": "build" },
+              "files": ["main.cjs", "server.mjs", "dist/**/*", "package.json"],
+              "win": {
+                "target": [
+                  { "target": "nsis", "arch": ["x64"] },
+                  { "target": "portable", "arch": ["x64"] }
+                ],
+                "requestedExecutionLevel": "asInvoker"
+              },
+              "nsis": {
+                "oneClick": false,
+                "perMachine": false,
+                "allowToChangeInstallationDirectory": true,
+                "createDesktopShortcut": true,
+                "createStartMenuShortcut": true,
+                "shortcutName": "CHAMBER DRAFT",
+                "artifactName": "CHAMBER-DRAFT-Setup-${version}.${ext}"
+              },
+              "portable": {
+                "artifactName": "CHAMBER-DRAFT-Portable-${version}.${ext}"
+              }
+            }
+          }
+          EOF
+          sed -i "s/__APP_VERSION__/${APP_VERSION}/" desktop/package.json
+
+          cat > desktop/main.cjs <<'EOF'
+          'use strict';
+          const { app, BrowserWindow, Menu, dialog, shell } = require('electron');
+          const path = require('path');
+          const fs = require('fs');
+          const net = require('net');
+          const http = require('http');
+          const { spawn } = require('child_process');
+          const { pathToFileURL } = require('url');
+
+          const APP_NAME = 'CHAMBER DRAFT';
+          // Fixed port keeps the web origin stable, so browser-side storage persists between launches.
+          const PREFERRED_PORTS = [47831, 47832, 47833, 47834, 47835];
+          const ENV_TEMPLATE =
+            '# CHAMBER DRAFT settings\n' +
+            '# Paste your Gemini API key after the = sign, save, then restart the app.\n' +
+            'GEMINI_API_KEY=\n';
+
+          process.env.NODE_ENV = 'production';
+          app.setAppUserModelId('com.chamberdraft.app');
+
+          let mainWindow = null;
+          let origin = '';
+          let userDataDir = '';
+          let envPath = '';
+          let logFile = null;
+
+          function log(...args) {
+            const line = '[' + new Date().toISOString() + '] ' +
+              args.map((a) => (a instanceof Error ? a.stack : String(a))).join(' ');
+            try { if (logFile) fs.appendFileSync(logFile, line + '\n'); } catch (_) {}
+            console.log(line);
           }
 
-      - name: Build Windows installer
-        run: npx tauri build --bundles nsis
+          function portIsFree(port) {
+            return new Promise((resolve) => {
+              const srv = net.createServer();
+              srv.once('error', () => resolve(false));
+              srv.once('listening', () => srv.close(() => resolve(true)));
+              srv.listen(port);
+            });
+          }
 
-      - name: Upload Windows EXE
+          async function pickPort() {
+            for (const p of PREFERRED_PORTS) {
+              if (await portIsFree(p)) return p;
+            }
+            return new Promise((resolve, reject) => {
+              const srv = net.createServer();
+              srv.once('error', reject);
+              srv.listen(0, () => {
+                const { port } = srv.address();
+                srv.close(() => resolve(port));
+              });
+            });
+          }
+
+          function waitForServer(port, timeoutMs) {
+            const start = Date.now();
+            return new Promise((resolve, reject) => {
+              const attempt = () => {
+                let settled = false;
+                const next = (ok) => {
+                  if (settled) return;
+                  settled = true;
+                  if (ok) return resolve();
+                  if (Date.now() - start > timeoutMs) {
+                    return reject(new Error('The local server did not start in time.'));
+                  }
+                  setTimeout(attempt, 300);
+                };
+                const req = http.get(
+                  { host: '127.0.0.1', port, path: '/api/health', timeout: 2000 },
+                  (res) => { res.resume(); next(res.statusCode === 200); }
+                );
+                req.on('error', () => next(false));
+                req.on('timeout', () => { req.destroy(); next(false); });
+              };
+              attempt();
+            });
+          }
+
+          function openExternalSafe(url) {
+            if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+          }
+
+          function openEnvInNotepad() {
+            try {
+              spawn('notepad.exe', [envPath], { detached: true, stdio: 'ignore' }).unref();
+            } catch (_) {
+              shell.showItemInFolder(envPath);
+            }
+          }
+
+          function buildMenu() {
+            const template = [
+              {
+                label: 'File',
+                submenu: [
+                  { label: 'Edit Gemini API key (.env)', click: openEnvInNotepad },
+                  { label: 'Open settings folder', click: () => shell.openPath(userDataDir) },
+                  { label: 'Restart app', click: () => { app.relaunch(); app.exit(0); } },
+                  { type: 'separator' },
+                  { role: 'quit' },
+                ],
+              },
+              { label: 'Edit', submenu: [
+                { role: 'undo' }, { role: 'redo' }, { type: 'separator' },
+                { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' },
+              ] },
+              { label: 'View', submenu: [
+                { role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' }, { type: 'separator' },
+                { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' },
+                { role: 'togglefullscreen' },
+              ] },
+            ];
+            Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+          }
+
+          function createWindow() {
+            mainWindow = new BrowserWindow({
+              width: 1366,
+              height: 860,
+              minWidth: 900,
+              minHeight: 600,
+              show: false,
+              title: APP_NAME,
+              backgroundColor: '#F6F7F9',
+              autoHideMenuBar: true,
+              webPreferences: {
+                contextIsolation: true,
+                nodeIntegration: false,
+                sandbox: true,
+              },
+            });
+
+            mainWindow.once('ready-to-show', () => mainWindow.show());
+            setTimeout(() => { if (mainWindow && !mainWindow.isVisible()) mainWindow.show(); }, 5000);
+
+            mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+              if (url.startsWith(origin)) return { action: 'allow' };
+              openExternalSafe(url);
+              return { action: 'deny' };
+            });
+            mainWindow.webContents.on('will-navigate', (event, url) => {
+              if (!url.startsWith(origin)) {
+                event.preventDefault();
+                openExternalSafe(url);
+              }
+            });
+            mainWindow.on('closed', () => { mainWindow = null; });
+            mainWindow.loadURL(origin);
+          }
+
+          function fatal(err) {
+            log('FATAL', err);
+            try {
+              dialog.showErrorBox(
+                APP_NAME + ' failed to start',
+                String((err && err.message) || err) + '\n\nLog file:\n' + (logFile || '(not available)')
+              );
+            } catch (_) {}
+            app.exit(1);
+          }
+
+          async function boot() {
+            userDataDir = app.getPath('userData');
+            fs.mkdirSync(userDataDir, { recursive: true });
+            logFile = path.join(userDataDir, 'chamber-draft.log');
+            envPath = path.join(userDataDir, '.env');
+            if (!fs.existsSync(envPath)) fs.writeFileSync(envPath, ENV_TEMPLATE, 'utf8');
+
+            // The server calls dotenv.config(), which reads .env from the working directory.
+            process.chdir(userDataDir);
+
+            const port = await pickPort();
+            process.env.PORT = String(port);
+            origin = 'http://127.0.0.1:' + port;
+            log('Starting server on', origin);
+
+            buildMenu();
+            await import(pathToFileURL(path.join(__dirname, 'server.mjs')).href);
+            await waitForServer(port, 30000);
+            log('Server is ready');
+            createWindow();
+          }
+
+          process.on('uncaughtException', (err) => log('uncaughtException', err));
+          process.on('unhandledRejection', (err) => log('unhandledRejection', err));
+
+          if (!app.requestSingleInstanceLock()) {
+            app.quit();
+          } else {
+            app.on('second-instance', () => {
+              if (mainWindow) {
+                if (mainWindow.isMinimized()) mainWindow.restore();
+                mainWindow.focus();
+              }
+            });
+            app.on('window-all-closed', () => app.quit());
+            app.whenReady().then(boot).catch(fatal);
+          }
+          EOF
+
+          echo "--- staged files ---"
+          ls -la desktop
+          cat desktop/package.json | head -n 8
+
+      - name: Smoke-test bundled server
+        continue-on-error: true
+        run: |
+          cd desktop
+          export PORT=39555
+          export NODE_ENV=production
+          node server.mjs > ../smoke.log 2>&1 &
+          SERVER_PID=$!
+          ok=0
+          for i in $(seq 1 30); do
+            if curl -fsS "http://127.0.0.1:${PORT}/api/health"; then ok=1; break; fi
+            sleep 1
+          done
+          if [ "$ok" -eq 1 ]; then
+            echo
+            if curl -fsS "http://127.0.0.1:${PORT}/" | grep -q 'id="root"'; then
+              echo "Smoke test passed: API and frontend are served."
+            else
+              echo "::warning::Server is up but did not return the frontend HTML."
+            fi
+          else
+            echo "::warning::Bundled server did not respond to /api/health. See log below."
+          fi
+          kill "$SERVER_PID" 2>/dev/null || true
+          echo "----- server log -----"
+          cat ../smoke.log || true
+
+      - name: Install Electron and electron-builder
+        working-directory: desktop
+        run: |
+          for attempt in 1 2 3; do
+            if npm install --no-audit --no-fund; then
+              exit 0
+            fi
+            echo "::warning::npm install attempt $attempt failed, retrying..."
+            sleep 10
+          done
+          echo "::error::Could not install Electron / electron-builder"
+          exit 1
+
+      - name: Build Windows installer and portable EXE
+        working-directory: desktop
+        run: |
+          built=0
+          for attempt in 1 2 3; do
+            if npx --no-install electron-builder --win --x64 --publish never; then
+              built=1
+              break
+            fi
+            echo "::warning::electron-builder attempt $attempt failed, retrying..."
+            sleep 15
+          done
+          if [ "$built" -ne 1 ]; then
+            echo "::error::electron-builder failed after 3 attempts"
+            exit 1
+          fi
+          ls -la release
+          if ! ls release/*.exe >/dev/null 2>&1; then
+            echo "::error::No .exe files were produced"
+            exit 1
+          fi
+
+      - name: Upload EXE artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: CHAMBER-DRAFT-Windows-Installer
-          path: src-tauri/target/release/bundle/nsis/*.exe
+          name: CHAMBER-DRAFT-windows-${{ env.APP_VERSION }}
+          path: desktop/release/*.exe
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish GitHub Release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: desktop/release/*.exe
+          generate_release_notes: true
