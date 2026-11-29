@@ -1,0 +1,111 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-sans: "Plus Jakarta Sans", "Noto Sans Devanagari", system-ui, -apple-system, sans-serif;
+    --font-serif: "Cormorant Garamond", "Noto Sans Devanagari", Georgia, serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #F6F7F9;
+    color: #0F172A;
+  }
+}
+
+.font-serif-legal {
+  font-family: var(--font-serif);
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Court Pleading Preview Sheet */
+.court-sheet {
+  font-family: "Times New Roman", "Liberation Serif", "Noto Sans Devanagari", Georgia, serif;
+  line-height: 1.5;
+  color: #111827;
+}
+
+.court-sheet p {
+  margin-bottom: 8pt;
+}
+
+.court-sheet[contenteditable="true"] > p:nth-of-type(1) > b:nth-of-type(1) {
+  text-decoration-line: underline;
+}
+
+.court-sheet[contenteditable="true"] > p:nth-of-type(2) > b:nth-of-type(1) {
+  text-decoration-line: underline;
+}
+
+.court-sheet[contenteditable="true"] > p:nth-of-type(3) > b:nth-of-type(1) {
+  font-size: 15.666699999999999px;
+}
+
+#printable-court-document > div:nth-of-type(3) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(1) > table:nth-of-type(2) > tbody:nth-of-type(1) > tr:nth-of-type(1) > td:nth-of-type(1) {
+  font-weight: bold;
+}
+
+.court-sheet table[border="1"],
+.court-sheet table:not([data-border="none"]) {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.court-sheet table:not([data-border="none"]) th,
+.court-sheet table:not([data-border="none"]) td {
+  border: 1px solid #334155;
+  padding: 5pt 6pt;
+}
+
+.court-sheet table[data-border="none"] th,
+.court-sheet table[data-border="none"] td {
+  border: none;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 25mm 25mm 25mm 35mm;
+  }
+
+  body {
+    background: #ffffff !important;
+  }
+
+  body * {
+    visibility: hidden;
+  }
+
+  #printable-court-document,
+  #printable-court-document * {
+    visibility: visible;
+  }
+
+  #printable-court-document {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    max-width: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+
+  .a4-section-break {
+    break-before: page;
+    page-break-before: always;
+  }
+}

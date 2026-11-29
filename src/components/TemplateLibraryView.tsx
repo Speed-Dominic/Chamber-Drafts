@@ -1,0 +1,1534 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  AlignCenter,
+  AlignJustify,
+  AlignLeft,
+  AlignRight,
+  Bold,
+  CheckCircle2,
+  Download,
+  FileCode2,
+  Italic,
+  List,
+  ListOrdered,
+  Plus,
+  Save,
+  Table2,
+  Trash2,
+  Underline,
+  Upload,
+} from 'lucide-react';
+import {
+  CourtFontFamily,
+  CourtFormattingProfile,
+  CourtPaperSize,
+  DraftLanguage,
+  MasterTemplate,
+  ProceedingCategory,
+  StatutoryRegime,
+  TemplateBlueprint,
+  TemplateFormattingMetadata,
+  TemplateNodeLockMode,
+  TemplatePart,
+  TemplateSlotRole,
+} from '../types/legal';
+import { MADHYA_PRADESH_COURTS } from '../data/seedData';
+import {
+  arrayBufferToBase64,
+  base64ToUint8Array,
+  createBlankMultiPartStructure,
+  DEFAULT_PAGE_SETUP,
+  generateDocxFromDraft,
+  htmlToPlainText,
+  inspectDocxTemplate,
+  TEMPLATE_FIELD_TOKENS,
+  triggerDownloadBytes,
+} from '../services/documentEngine';
+import { inspectTemplateArchiveOnServer } from '../services/templateCloneClient';
+
+interface TemplateLibraryViewProps {
+  templates: MasterTemplate[];
+  proceedings: ProceedingCategory[];
+  onSaveTemplate: (template: MasterTemplate) => Promise<void>;
+  onDeleteTemplate: (id: string) => Promise<void>;
+  onLogAudit: (
+    action: string,
+    category: 'Case' | 'Draft' | 'Document' | 'Template' | 'Cloud AI' | 'Security',
+    details: string
+  ) => Promise<void>;
+}
+
+const REGIMES: StatutoryRegime[] = [
+  'BNS / BNSS / BSA (New Criminal Laws, w.e.f. 01.07.2024)',
+  'IPC / CrPC / Indian Evidence Act (Pre-01.07.2024 / Savings Sec. 531 BNSS)',
+  'Constitutional & Statutory Special Acts',
+  'CPC / Civil & Family Laws',
+  'Motor Vehicles Act, 1988',
+];
+
+export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
+  templates,
+  proceedings,
+  onSaveTemplate,
+  onDeleteTemplate,
+  onLogAudit,
+}) => {
+  const allProceedings = proceedings.flatMap((c) => c.items);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const editorRef = useRef<HTMLDivElement | null>(null);
+
+  const [activeTab, setActiveTab] = useState<'builder' | 'upload' | 'saved'>('builder');
+  const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null);
+
+  // Template Metadata
+  const [name, setName] = useState('');
+  const [proceedingTypeId, setProceedingTypeId] = useState(allProceedings[0]?.id || '');
+  const [court, setCourt] = useState(MADHYA_PRADESH_COURTS[0]);
+  const [language, setLanguage] = useState<DraftLanguage>('English');
+  const [statutoryRegime, setStatutoryRegime] = useState<StatutoryRegime>(REGIMES[0]);
+  const [isApprovedMaster, setIsApprovedMaster] = useState(true);
+
+  // LibreOffice Page & Typography Setup
+  const [pageSetup, setPageSetup] = useState<CourtFormattingProfile>(DEFAULT_PAGE_SETUP);
+
+  // Multi-Part Petition Structure (Part 1 Index, Part 2 Chronology [Optional], Part 3 Memo of Petition, + Custom)
+  const [parts, setParts] = useState<TemplatePart[]>(() => createBlankMultiPartStructure());
+  const [activePartId, setActivePartId] = useState<string>('part-index');
+  const [selectedFieldToken, setSelectedFieldToken] = useState<string>(
+    TEMPLATE_FIELD_TOKENS[0].token
+  );
+  const [builderNotice, setBuilderNotice] = useState<string | null>(null);
+
+  // Upload File Mode state
+  const [uploadedFileMeta, setUploadedFileMeta] = useState<{
+    fileName: string;
+    fileSizeBytes: number;
+    docxBinaryBase64: string;
+    extractedPreviewText: string;
+    formattingMeta: TemplateFormattingMetadata;
+    blueprint?: TemplateBlueprint;
+  } | null>(null);
+  const [uploadStatus, setUploadStatus] = useState<string | null>(null);
+  const [isInspectingUpload, setIsInspectingUpload] = useState(false);
+  const [inspectingSavedTpl, setInspectingSavedTpl] = useState<MasterTemplate | null>(null);
+
+  const activePart = parts.find((p) => p.id === activePartId) || parts[0];
+
+  // Sync contentEditable DOM when switching active Part or loading template
+  useEffect(() => {
+    if (editorRef.current && activePart) {
+      if (editorRef.current.innerHTML !== activePart.htmlContent) {
+        editorRef.current.innerHTML = activePart.htmlContent;
+      }
+    }
+  }, [activePartId, editingTemplateId, activeTab]);
+
+  const updateActivePartHtml = (newHtml: string) => {
+    setParts((prev) =>
+      prev.map((p) => (p.id === activePartId ? { ...p, htmlContent: newHtml } : p))
+    );
+  };
+
+  const execEditorCommand = (command: string, value?: string) => {
+    if (!editorRef.current) return;
+    editorRef.current.focus();
+    document.execCommand(command, false, value);
+    updateActivePartHtml(editorRef.current.innerHTML);
+  };
+
+  const insertHtmlAtCursor = (htmlSnippet: string) => {
+    if (!editorRef.current) return;
+    editorRef.current.focus();
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0 && editorRef.current.contains(sel.anchorNode)) {
+      document.execCommand('insertHTML', false, htmlSnippet);
+    } else {
+      editorRef.current.innerHTML = `${editorRef.current.innerHTML}${htmlSnippet}`;
+    }
+    updateActivePartHtml(editorRef.current.innerHTML);
+  };
+
+  const handleInsertIndexTable = () => {
+    insertHtmlAtCursor(
+      `<table style="width: 100%; border-collapse: collapse; margin: 10px 0;" border="1">
+        <thead>
+          <tr>
+            <th style="width: 10%; padding: 6px; text-align: center;">S.No.</th>
+            <th style="width: 54%; padding: 6px; text-align: left;">Particulars</th>
+            <th style="width: 20%; padding: 6px; text-align: center;">Annexure</th>
+            <th style="width: 16%; padding: 6px; text-align: center;">Page No.</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td style="padding: 6px; text-align: center;">1.</td>
+            <td style="padding: 6px;">Memo of Petition</td>
+            <td style="padding: 6px; text-align: center;">—</td>
+            <td style="padding: 6px; text-align: center;">1 - </td>
+          </tr>
+          <tr>{{ANNEXURES_ROWS}}</tr>
+        </tbody>
+      </table><p><br></p>`
+    );
+  };
+
+  const handleInsertPartyTable = () => {
+    insertHtmlAtCursor(
+      `<table data-border="none" style="width: 100%; border-collapse: collapse; border-style: none; margin: 10px 0;">
+        <tbody>
+          <tr>
+            <td style="width: 68%; padding: 4px; vertical-align: top;">{{APPLICANT_DETAILS}}</td>
+            <td style="width: 32%; padding: 4px; vertical-align: bottom; text-align: right;"><b>... APPLICANT</b></td>
+          </tr>
+          <tr>
+            <td colspan="2" style="padding: 8px; text-align: center;"><b>VERSUS</b></td>
+          </tr>
+          <tr>
+            <td style="width: 68%; padding: 4px; vertical-align: top;">{{RESPONDENT_DETAILS}}</td>
+            <td style="width: 32%; padding: 4px; vertical-align: bottom; text-align: right;"><b>... RESPONDENT</b></td>
+          </tr>
+        </tbody>
+      </table><p><br></p>`
+    );
+  };
+
+  const handleAddCustomPart = () => {
+    const nextNum = parts.length + 1;
+    const newPart: TemplatePart = {
+      id: `part-custom-${Date.now()}`,
+      title: `Part ${nextNum}: Additional Section`,
+      role: 'custom',
+      isOptional: true,
+      enabled: true,
+      startOnNewPage: true,
+      htmlContent: `<p style="text-align: center;"><b><u>PART ${nextNum}</u></b></p><p><br></p>`,
+    };
+    setParts((prev) => [...prev, newPart]);
+    setActivePartId(newPart.id);
+  };
+
+  const handleRemovePart = (partId: string) => {
+    if (parts.length <= 1) return;
+    const nextParts = parts.filter((p) => p.id !== partId);
+    setParts(nextParts);
+    if (activePartId === partId) {
+      setActivePartId(nextParts[0].id);
+    }
+  };
+
+  const handleStartBlankBuilder = () => {
+    setEditingTemplateId(null);
+    setName('');
+    setPageSetup(DEFAULT_PAGE_SETUP);
+    const freshParts = createBlankMultiPartStructure();
+    setParts(freshParts);
+    setActivePartId(freshParts[0].id);
+    setBuilderNotice('Started standardized MP High Court A4 structure (Index, Chronology [Optional], Memo of Petition, Affidavit, List of Documents).');
+    setActiveTab('builder');
+  };
+
+  const handleLoadTemplateIntoBuilder = (tpl: MasterTemplate) => {
+    setEditingTemplateId(tpl.id);
+    setName(tpl.name);
+    setProceedingTypeId(tpl.proceedingTypeId);
+    setCourt(tpl.court);
+    setLanguage(tpl.language);
+    setStatutoryRegime(tpl.statutoryRegime);
+    setIsApprovedMaster(tpl.isApprovedMaster);
+    setPageSetup(tpl.pageSetup || DEFAULT_PAGE_SETUP);
+    const loadedParts =
+      tpl.parts && tpl.parts.length > 0 ? tpl.parts : createBlankMultiPartStructure();
+    setParts(loadedParts);
+    setActivePartId(loadedParts[0].id);
+    setBuilderNotice(`Loaded "${tpl.name}" into LibreOffice-style Template Builder.`);
+    setActiveTab('builder');
+  };
+
+  const handleSaveBuilderTemplate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const currentHtmlSynced = parts.map((p) =>
+      p.id === activePartId && editorRef.current ? { ...p, htmlContent: editorRef.current.innerHTML } : p
+    );
+    setParts(currentHtmlSynced);
+
+    const proc = allProceedings.find((p) => p.id === proceedingTypeId);
+    const combinedPlain = currentHtmlSynced
+      .map((p) => `${p.title}\n${htmlToPlainText(p.htmlContent)}`)
+      .join('\n\n');
+    const tokens = Array.from(new Set(combinedPlain.match(/\{\{[A-Z0-9_]+\}\}/g) || []));
+
+    const tplName = name.trim() || `${proc?.name || 'Custom'} Format`;
+    const newTemplate: MasterTemplate = {
+      id: editingTemplateId || `tpl-${Date.now()}`,
+      name: tplName,
+      proceedingTypeId,
+      proceedingName: proc?.name || 'Custom Proceeding',
+      court,
+      language,
+      statutoryRegime,
+      builderMode: 'libreoffice-parts',
+      pageSetup,
+      parts: currentHtmlSynced,
+      documentStructure: currentHtmlSynced
+        .map((p) => `${p.title}${p.isOptional ? ' (Optional)' : ''}`)
+        .join(' -> '),
+      formattingInstructions: `${pageSetup.paperSize} | ${pageSetup.fontFamily} ${pageSetup.bodyFontSizePt}pt | ${pageSetup.lineSpacing}x spacing | Margins L:${pageSetup.margins.left}" R:${pageSetup.margins.right}" T:${pageSetup.margins.top}" B:${pageSetup.margins.bottom}"`,
+      fileName: `${tplName.replace(/[^a-zA-Z0-9_-]+/g, '_')}.docx`,
+      fileSizeBytes: combinedPlain.length,
+      extractedPreviewText: combinedPlain,
+      formattingMeta: {
+        pageSize: pageSetup.paperSize === 'LEGAL' ? '8.50" × 14.00" (Legal)' : '8.27" × 11.69" (A4)',
+        margins: `Left ${pageSetup.margins.left.toFixed(2)}" · Right ${pageSetup.margins.right.toFixed(2)}" · Top ${pageSetup.margins.top.toFixed(2)}" · Bottom ${pageSetup.margins.bottom.toFixed(2)}"`,
+        primaryFont: pageSetup.fontFamily,
+        fontSize: `${pageSetup.bodyFontSizePt} pt`,
+        lineSpacing: `${pageSetup.lineSpacing}x`,
+        detectedPlaceholders: tokens,
+        paragraphCount: currentHtmlSynced.length,
+      },
+      isApprovedMaster,
+      uploadedAt: new Date().toISOString(),
+    };
+
+    await onSaveTemplate(newTemplate);
+    await onLogAudit(
+      editingTemplateId ? 'Updated Master Template Format' : 'Created Master Template Format',
+      'Template',
+      `${newTemplate.name} (${currentHtmlSynced.length} parts)`
+    );
+    setEditingTemplateId(newTemplate.id);
+    setBuilderNotice(`Saved "${newTemplate.name}" as your Chamber Format. You can now select it in Drafting Studio.`);
+  };
+
+  const handleTestExportDocx = async () => {
+    const currentHtmlSynced = parts.map((p) =>
+      p.id === activePartId && editorRef.current ? { ...p, htmlContent: editorRef.current.innerHTML } : p
+    );
+    const proc = allProceedings.find((p) => p.id === proceedingTypeId);
+    const previewDraft = {
+      id: 'preview-tpl',
+      matterId: 'preview',
+      matterTitle: name.trim() || 'Template Preview',
+      proceedingName: proc?.name || 'Petition',
+      court,
+      language,
+      formattingProfile: pageSetup,
+      parts: currentHtmlSynced.map((p) => ({ ...p })),
+      content: {
+        causeTitle: '',
+        synopsisAndDates: '',
+        factsSection: '',
+        groundsSection: '',
+        prayerSection: '',
+        verificationAndAffidavit: '',
+      },
+      renderedFullText: currentHtmlSynced.map((p) => htmlToPlainText(p.htmlContent)).join('\n\n'),
+      approvalStatus: 'Advocate Approved' as const,
+      missingInformationChecklist: [],
+      unverifiedAuthoritiesAlert: [],
+      transitionalLawNote: '',
+      generationSource: 'Template Compiler (Offline)' as const,
+      version: 1,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    const bytes = await generateDocxFromDraft(previewDraft, undefined, undefined, pageSetup);
+    triggerDownloadBytes(
+      bytes,
+      `${(name.trim() || 'Chamber_Template_Preview').replace(/[^a-zA-Z0-9_-]+/g, '_')}.docx`,
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    );
+  };
+
+  // Upload File handlers
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const lowerName = file.name.toLowerCase();
+    if (!lowerName.endsWith('.docx') && !lowerName.endsWith('.odt')) {
+      setUploadStatus('Please select a valid Word (.docx) or LibreOffice Writer (.odt) file.');
+      return;
+    }
+
+    setIsInspectingUpload(true);
+    setUploadStatus(`Unpacking ${file.name} and inspecting XML styles & structural slots...`);
+    try {
+      const buffer = await file.arrayBuffer();
+      const base64 = arrayBufferToBase64(buffer);
+      const inspected = await inspectDocxTemplate(buffer, file.name);
+
+      let blueprint: TemplateBlueprint | undefined;
+      let extractedText = inspected.extractedText;
+      try {
+        const serverRes = await inspectTemplateArchiveOnServer(base64, file.name, true);
+        blueprint = serverRes.blueprint;
+        if (serverRes.extractedText) extractedText = serverRes.extractedText;
+      } catch {
+        // Offline / server fallback keeps local formattingMeta intact
+      }
+
+      setUploadedFileMeta({
+        fileName: file.name,
+        fileSizeBytes: file.size,
+        docxBinaryBase64: base64,
+        extractedPreviewText: extractedText,
+        formattingMeta: inspected.formattingMeta,
+        blueprint,
+      });
+      if (!name.trim()) {
+        setName(file.name.replace(/\.(docx|odt)$/i, '').replace(/[_-]+/g, ' '));
+      }
+      setUploadStatus(
+        blueprint
+          ? `Clone-Ready (${blueprint.archiveFormat.toUpperCase()}) · ${blueprint.summary.totalNodes} XML blocks indexed (${blueprint.summary.factsCount} facts, ${blueprint.summary.groundsCount} grounds, ${blueprint.summary.chronologyRowsCount} chronology rows, ${blueprint.summary.annexureRowsCount} annexure rows). Margins: ${inspected.formattingMeta.margins}.`
+          : `Inspected ${file.name} — Margins: ${inspected.formattingMeta.margins} · Font: ${inspected.formattingMeta.primaryFont} ${inspected.formattingMeta.fontSize}.`
+      );
+    } catch {
+      setUploadStatus('Unable to read template archive.');
+    } finally {
+      setIsInspectingUpload(false);
+    }
+  };
+
+  const handleUpdateUploadBlueprintNode = (
+    nodeId: string,
+    patch: Partial<{ role: TemplateSlotRole; lockMode: TemplateNodeLockMode }>
+  ) => {
+    setUploadedFileMeta((prev) => {
+      if (!prev?.blueprint) return prev;
+      const nextNodes = prev.blueprint.nodes.map((n) =>
+        n.nodeId === nodeId ? { ...n, ...patch } : n
+      );
+      return {
+        ...prev,
+        blueprint: {
+          ...prev.blueprint,
+          nodes: nextNodes,
+          summary: {
+            totalNodes: nextNodes.length,
+            factsCount: nextNodes.filter((n) => n.role === 'fact_paragraph').length,
+            groundsCount: nextNodes.filter((n) => n.role === 'ground_paragraph').length,
+            chronologyRowsCount: nextNodes.filter((n) => n.role === 'chronology_row').length,
+            annexureRowsCount: nextNodes.filter((n) => n.role === 'annexure_row').length,
+            hasTokens: nextNodes.some((n) => (n.detectedTokens?.length || 0) > 0),
+          },
+        },
+      };
+    });
+  };
+
+  const handleOpenSavedBlueprintInspector = async (tpl: MasterTemplate) => {
+    if (!tpl.docxBinaryBase64) return;
+    if (tpl.blueprint && tpl.blueprint.nodes.length > 0) {
+      setInspectingSavedTpl(tpl);
+      return;
+    }
+    try {
+      const serverRes = await inspectTemplateArchiveOnServer(
+        tpl.docxBinaryBase64,
+        tpl.fileName,
+        true
+      );
+      const updated: MasterTemplate = {
+        ...tpl,
+        blueprint: serverRes.blueprint,
+      };
+      await onSaveTemplate(updated);
+      setInspectingSavedTpl(updated);
+    } catch {
+      setInspectingSavedTpl(tpl);
+    }
+  };
+
+  const handleSaveSavedBlueprintChanges = async () => {
+    if (!inspectingSavedTpl) return;
+    await onSaveTemplate(inspectingSavedTpl);
+    await onLogAudit(
+      'Updated Template Slot Blueprint',
+      'Template',
+      `${inspectingSavedTpl.name} (${inspectingSavedTpl.blueprint?.nodes.length || 0} slots)`
+    );
+    setInspectingSavedTpl(null);
+  };
+
+  const handleSaveUploadedTemplate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!uploadedFileMeta) {
+      setUploadStatus('Select a .docx or .odt file first.');
+      return;
+    }
+    const proc = allProceedings.find((p) => p.id === proceedingTypeId);
+    const isOdt = uploadedFileMeta.fileName.toLowerCase().endsWith('.odt');
+    const newTemplate: MasterTemplate = {
+      id: `tpl-${Date.now()}`,
+      name: name.trim() || uploadedFileMeta.fileName,
+      proceedingTypeId,
+      proceedingName: proc?.name || 'Custom Proceeding',
+      court,
+      language,
+      statutoryRegime,
+      builderMode: 'uploaded-file',
+      pageSetup,
+      parts: createBlankMultiPartStructure(),
+      documentStructure: `Exact ${isOdt ? 'ODT' : 'DOCX'} Archive Clone (${uploadedFileMeta.blueprint?.summary.totalNodes || uploadedFileMeta.formattingMeta.paragraphCount} nodes)`,
+      formattingInstructions: `${uploadedFileMeta.formattingMeta.margins} · ${uploadedFileMeta.formattingMeta.primaryFont}`,
+      fileName: uploadedFileMeta.fileName,
+      fileSizeBytes: uploadedFileMeta.fileSizeBytes,
+      docxBinaryBase64: uploadedFileMeta.docxBinaryBase64,
+      extractedPreviewText: uploadedFileMeta.extractedPreviewText,
+      formattingMeta: uploadedFileMeta.formattingMeta,
+      blueprint: uploadedFileMeta.blueprint,
+      isApprovedMaster,
+      uploadedAt: new Date().toISOString(),
+    };
+    await onSaveTemplate(newTemplate);
+    await onLogAudit('Uploaded Clone-Ready Master Template', 'Template', newTemplate.fileName);
+    setUploadedFileMeta(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+    setUploadStatus(`Saved "${newTemplate.name}".`);
+    setActiveTab('saved');
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Top Mode Navigation */}
+      <div className="bg-white border border-slate-200 rounded-lg px-5 py-3.5 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md">
+          <button
+            type="button"
+            onClick={() => setActiveTab('builder')}
+            className={`px-3.5 py-1.5 text-xs font-medium rounded transition-colors ${
+              activeTab === 'builder'
+                ? 'bg-white text-[#0A1628] shadow-sm'
+                : 'text-slate-600 hover:text-[#0A1628]'
+            }`}
+          >
+            LibreOffice-Style Template Builder
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('upload')}
+            className={`px-3.5 py-1.5 text-xs font-medium rounded transition-colors ${
+              activeTab === 'upload'
+                ? 'bg-white text-[#0A1628] shadow-sm'
+                : 'text-slate-600 hover:text-[#0A1628]'
+            }`}
+          >
+            Upload .docx / .odt
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('saved')}
+            className={`px-3.5 py-1.5 text-xs font-medium rounded transition-colors ${
+              activeTab === 'saved'
+                ? 'bg-white text-[#0A1628] shadow-sm'
+                : 'text-slate-600 hover:text-[#0A1628]'
+            }`}
+          >
+            Saved Formats ({templates.length})
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleStartBlankBuilder}
+          className="px-3 py-1.5 text-xs font-medium border border-slate-300 rounded-md text-slate-700 hover:bg-slate-50 flex items-center gap-1.5"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          New Blank Multi-Part Format
+        </button>
+      </div>
+
+      {/* TAB 1: LIBREOFFICE-STYLE VISUAL TEMPLATE BUILDER */}
+      {activeTab === 'builder' && (
+        <form onSubmit={handleSaveBuilderTemplate} className="space-y-4">
+          {/* Template Association Strip */}
+          <div className="bg-white border border-slate-200 rounded-lg p-4 grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+            <div className="md:col-span-3">
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                Format / Template Name
+              </label>
+              <input
+                type="text"
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g., MP High Court Regular Bail Format"
+                className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded"
+              />
+            </div>
+
+            <div className="md:col-span-3">
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                Proceeding Category / Type
+              </label>
+              <select
+                value={proceedingTypeId}
+                onChange={(e) => setProceedingTypeId(e.target.value)}
+                className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded bg-white"
+              >
+                {proceedings.map((cat) => (
+                  <optgroup key={cat.id} label={cat.name}>
+                    {cat.items.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </div>
+
+            <div className="md:col-span-3">
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                Court
+              </label>
+              <select
+                value={court}
+                onChange={(e) => setCourt(e.target.value)}
+                className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded bg-white"
+              >
+                {MADHYA_PRADESH_COURTS.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="md:col-span-1">
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                Language
+              </label>
+              <select
+                value={language}
+                onChange={(e) => setLanguage(e.target.value as DraftLanguage)}
+                className="w-full px-2 py-1.5 text-xs border border-slate-300 rounded bg-white"
+              >
+                <option value="English">English</option>
+                <option value="Hindi">Hindi</option>
+              </select>
+            </div>
+
+            <div className="md:col-span-2 flex items-center gap-2">
+              <button
+                type="submit"
+                className="flex-1 py-1.5 px-3 text-xs font-medium bg-[#0A1628] hover:bg-[#132644] text-white rounded flex items-center justify-center gap-1.5 whitespace-nowrap"
+              >
+                <Save className="w-3.5 h-3.5" />
+                Save Format
+              </button>
+              <button
+                type="button"
+                onClick={handleTestExportDocx}
+                title="Download .docx preview to open in LibreOffice Writer"
+                className="py-1.5 px-2.5 text-xs font-medium border border-slate-300 bg-white hover:bg-slate-50 rounded flex items-center gap-1 whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" />
+                .docx
+              </button>
+            </div>
+          </div>
+
+          {builderNotice && (
+            <div className="px-4 py-2.5 bg-emerald-50 border border-emerald-200 rounded text-xs text-emerald-900">
+              {builderNotice}
+            </div>
+          )}
+
+          {/* Petition Multi-Part Manager (Part 1 Index, Part 2 Chronology [Optional], Part 3 Memo, + Custom) */}
+          <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+            <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {parts.map((part, idx) => {
+                  const isActive = part.id === activePart.id;
+                  return (
+                    <button
+                      key={part.id}
+                      type="button"
+                      onClick={() => setActivePartId(part.id)}
+                      className={`px-3 py-1.5 text-xs font-medium rounded border transition-colors flex items-center gap-1.5 ${
+                        isActive
+                          ? 'bg-[#0A1628] text-white border-[#0A1628]'
+                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                      }`}
+                    >
+                      <span>{part.title || `Part ${idx + 1}`}</span>
+                      {part.isOptional && (
+                        <span className={`text-[10px] ${isActive ? 'text-[#E6C885]' : 'text-slate-400'}`}>
+                          (Optional)
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={handleAddCustomPart}
+                  className="px-2.5 py-1.5 text-xs font-medium border border-dashed border-slate-400 text-slate-700 hover:bg-slate-50 rounded flex items-center gap-1"
+                >
+                  <Plus className="w-3 h-3" />
+                  Add Part
+                </button>
+              </div>
+
+              <div className="text-[11px] text-slate-500">
+                Each part can start on its own page and be marked Optional
+              </div>
+            </div>
+
+            {/* Active Part Settings Strip */}
+            {activePart && (
+              <div className="px-4 py-2.5 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-4 text-xs">
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="flex items-center gap-1.5">
+                    <span className="text-slate-500">Part Title:</span>
+                    <input
+                      type="text"
+                      value={activePart.title}
+                      onChange={(e) =>
+                        setParts((prev) =>
+                          prev.map((p) =>
+                            p.id === activePart.id ? { ...p, title: e.target.value } : p
+                          )
+                        )
+                      }
+                      className="px-2 py-1 text-xs font-medium border border-slate-300 rounded w-56"
+                    />
+                  </label>
+
+                  <label className="flex items-center gap-1.5 cursor-pointer text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={activePart.isOptional}
+                      onChange={(e) =>
+                        setParts((prev) =>
+                          prev.map((p) =>
+                            p.id === activePart.id ? { ...p, isOptional: e.target.checked } : p
+                          )
+                        )
+                      }
+                      className="rounded border-slate-300"
+                    />
+                    Optional Part (can be skipped per case)
+                  </label>
+
+                  <label className="flex items-center gap-1.5 cursor-pointer text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={activePart.enabled}
+                      onChange={(e) =>
+                        setParts((prev) =>
+                          prev.map((p) =>
+                            p.id === activePart.id ? { ...p, enabled: e.target.checked } : p
+                          )
+                        )
+                      }
+                      className="rounded border-slate-300"
+                    />
+                    Included by default
+                  </label>
+
+                  <label className="flex items-center gap-1.5 cursor-pointer text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={activePart.startOnNewPage}
+                      onChange={(e) =>
+                        setParts((prev) =>
+                          prev.map((p) =>
+                            p.id === activePart.id ? { ...p, startOnNewPage: e.target.checked } : p
+                          )
+                        )
+                      }
+                      className="rounded border-slate-300"
+                    />
+                    Start on New Page (Page Break)
+                  </label>
+                </div>
+
+                {parts.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => handleRemovePart(activePart.id)}
+                    className="text-xs text-red-700 hover:underline flex items-center gap-1"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Remove Part
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* LibreOffice Writer Formatting Ribbon */}
+            <div className="px-4 py-2.5 bg-[#F3F4F6] border-b border-slate-300 space-y-2">
+              {/* Row 1: Typography, Alignment, Lists, Page & Margins */}
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <select
+                  value={pageSetup.fontFamily}
+                  onChange={(e) => {
+                    const font = e.target.value as CourtFontFamily;
+                    setPageSetup((s) => ({ ...s, fontFamily: font }));
+                  }}
+                  title="Document Font"
+                  className="px-2 py-1 bg-white border border-slate-300 rounded text-xs"
+                >
+                  <option value="Times New Roman">Times New Roman</option>
+                  <option value="Liberation Serif">Liberation Serif</option>
+                  <option value="Georgia">Georgia</option>
+                  <option value="Arial">Arial</option>
+                  <option value="Mangal">Mangal (Hindi)</option>
+                </select>
+
+                <select
+                  value={pageSetup.bodyFontSizePt}
+                  onChange={(e) =>
+                    setPageSetup((s) => ({ ...s, bodyFontSizePt: Number(e.target.value) }))
+                  }
+                  title="Body Font Size (pt)"
+                  className="px-2 py-1 bg-white border border-slate-300 rounded text-xs font-mono-tabular"
+                >
+                  {[10, 11, 12, 13, 14, 16, 18].map((pt) => (
+                    <option key={pt} value={pt}>
+                      {pt} pt
+                    </option>
+                  ))}
+                </select>
+
+                <div className="h-5 w-px bg-slate-300 mx-0.5" />
+
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    execEditorCommand('bold');
+                  }}
+                  title="Bold"
+                  className="p-1.5 bg-white border border-slate-300 rounded hover:bg-slate-100"
+                >
+                  <Bold className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    execEditorCommand('italic');
+                  }}
+                  title="Italic"
+                  className="p-1.5 bg-white border border-slate-300 rounded hover:bg-slate-100"
+                >
+                  <Italic className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    execEditorCommand('underline');
+                  }}
+                  title="Underline"
+                  className="p-1.5 bg-white border border-slate-300 rounded hover:bg-slate-100"
+                >
+                  <Underline className="w-3.5 h-3.5" />
+                </button>
+
+                <div className="h-5 w-px bg-slate-300 mx-0.5" />
+
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    execEditorCommand('justifyLeft');
+                  }}
+                  title="Align Left"
+                  className="p-1.5 bg-white border border-slate-300 rounded hover:bg-slate-100"
+                >
+                  <AlignLeft className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    execEditorCommand('justifyCenter');
+                  }}
+                  title="Align Center"
+                  className="p-1.5 bg-white border border-slate-300 rounded hover:bg-slate-100"
+                >
+                  <AlignCenter className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    execEditorCommand('justifyRight');
+                  }}
+                  title="Align Right"
+                  className="p-1.5 bg-white border border-slate-300 rounded hover:bg-slate-100"
+                >
+                  <AlignRight className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    execEditorCommand('justifyFull');
+                  }}
+                  title="Justify"
+                  className="p-1.5 bg-white border border-slate-300 rounded hover:bg-slate-100"
+                >
+                  <AlignJustify className="w-3.5 h-3.5" />
+                </button>
+
+                <div className="h-5 w-px bg-slate-300 mx-0.5" />
+
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    execEditorCommand('insertOrderedList');
+                  }}
+                  title="Numbered Paragraphs"
+                  className="p-1.5 bg-white border border-slate-300 rounded hover:bg-slate-100"
+                >
+                  <ListOrdered className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    execEditorCommand('insertUnorderedList');
+                  }}
+                  title="Bullet List"
+                  className="p-1.5 bg-white border border-slate-300 rounded hover:bg-slate-100"
+                >
+                  <List className="w-3.5 h-3.5" />
+                </button>
+
+                <div className="h-5 w-px bg-slate-300 mx-0.5" />
+
+                <label className="flex items-center gap-1 text-[11px] text-slate-700">
+                  Line:
+                  <select
+                    value={pageSetup.lineSpacing}
+                    onChange={(e) =>
+                      setPageSetup((s) => ({ ...s, lineSpacing: Number(e.target.value) }))
+                    }
+                    className="px-1.5 py-1 bg-white border border-slate-300 rounded text-xs font-mono-tabular"
+                  >
+                    <option value={1.0}>1.0</option>
+                    <option value={1.15}>1.15</option>
+                    <option value={1.5}>1.5</option>
+                    <option value={2.0}>2.0</option>
+                  </select>
+                </label>
+
+                <label className="flex items-center gap-1 text-[11px] text-slate-700">
+                  Para Gap:
+                  <select
+                    value={pageSetup.paragraphAfterPt}
+                    onChange={(e) =>
+                      setPageSetup((s) => ({ ...s, paragraphAfterPt: Number(e.target.value) }))
+                    }
+                    className="px-1.5 py-1 bg-white border border-slate-300 rounded text-xs font-mono-tabular"
+                  >
+                    {[0, 4, 6, 8, 10, 12, 16].map((pt) => (
+                      <option key={pt} value={pt}>
+                        {pt} pt
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="flex items-center gap-1 text-[11px] text-slate-700">
+                  Page:
+                  <select
+                    value={pageSetup.paperSize}
+                    onChange={(e) =>
+                      setPageSetup((s) => ({ ...s, paperSize: e.target.value as CourtPaperSize }))
+                    }
+                    className="px-1.5 py-1 bg-white border border-slate-300 rounded text-xs"
+                  >
+                    <option value="A4">A4</option>
+                    <option value="LEGAL">Legal (8.5&quot;×14&quot;)</option>
+                  </select>
+                </label>
+              </div>
+
+              {/* Row 2: Exact Page Margins (Inches) + Field Token & Table Inserters */}
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1.5 border-t border-slate-200 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-semibold text-slate-600">
+                    Margins (in · 1.38&quot;=35mm, 0.98&quot;=25mm):
+                  </span>
+                  {(['left', 'right', 'top', 'bottom'] as const).map((side) => (
+                    <label key={side} className="flex items-center gap-1 text-[11px] text-slate-700 capitalize">
+                      {side}:
+                      <input
+                        type="number"
+                        step="0.05"
+                        min="0.25"
+                        max="3.0"
+                        value={pageSetup.margins[side]}
+                        onChange={(e) => {
+                          const val = Math.max(0.25, Math.min(3, Number(e.target.value) || 0.5));
+                          setPageSetup((s) => ({
+                            ...s,
+                            margins: { ...s.margins, [side]: val },
+                          }));
+                        }}
+                        className="w-14 px-1.5 py-0.5 bg-white border border-slate-300 rounded text-xs font-mono-tabular"
+                      />
+                    </label>
+                  ))}
+
+                  <label className="flex items-center gap-1 text-[11px] text-slate-700 ml-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={pageSetup.includeRunningHeaderFooter}
+                      onChange={(e) =>
+                        setPageSetup((s) => ({
+                          ...s,
+                          includeRunningHeaderFooter: e.target.checked,
+                        }))
+                      }
+                      className="rounded border-slate-300"
+                    />
+                    Page X of Y Footer
+                  </label>
+                </div>
+
+                {/* Insert Field Tokens & Court Tables */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <select
+                    value={selectedFieldToken}
+                    onChange={(e) => setSelectedFieldToken(e.target.value)}
+                    className="px-2 py-1 bg-white border border-slate-300 rounded text-xs"
+                  >
+                    {TEMPLATE_FIELD_TOKENS.map((f) => (
+                      <option key={f.token} value={f.token}>
+                        {f.label} ({f.token})
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      insertHtmlAtCursor(`<span>${selectedFieldToken}</span>`);
+                    }}
+                    className="px-2.5 py-1 text-xs font-medium bg-[#B4882E] text-white rounded hover:bg-[#9C7322]"
+                  >
+                    Insert Field
+                  </button>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      handleInsertIndexTable();
+                    }}
+                    className="px-2.5 py-1 text-xs font-medium bg-white border border-slate-300 rounded hover:bg-slate-50 flex items-center gap-1"
+                  >
+                    <Table2 className="w-3.5 h-3.5" />
+                    Index Table
+                  </button>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      handleInsertPartyTable();
+                    }}
+                    className="px-2.5 py-1 text-xs font-medium bg-white border border-slate-300 rounded hover:bg-slate-50 flex items-center gap-1"
+                  >
+                    <Table2 className="w-3.5 h-3.5" />
+                    Party Block
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* LibreOffice Desk Canvas + Live Page Sheet */}
+            <div className="bg-[#D1D5DB] p-6 overflow-x-auto">
+              {/* Visual Inch Ruler */}
+              <div
+                className="mx-auto bg-[#F9FAFB] border border-slate-300 border-b-0 px-2 py-1 flex justify-between text-[10px] font-mono-tabular text-slate-500 select-none"
+                style={{ width: pageSetup.paperSize === 'LEGAL' ? '215.9mm' : '210mm' }}
+              >
+                <span>0&quot;</span>
+                <span>1&quot;</span>
+                <span>2&quot;</span>
+                <span>3&quot;</span>
+                <span>4&quot;</span>
+                <span>5&quot;</span>
+                <span>6&quot;</span>
+                <span>7&quot;</span>
+                <span>{pageSetup.paperSize === 'LEGAL' ? '8.5"' : '8.27"'}</span>
+              </div>
+
+              {/* Actual Paper Sheet matching exact Margins, Font, Size, and Line Spacing */}
+              <div
+                className="mx-auto bg-white border border-slate-400 shadow-md relative"
+                style={{
+                  width: pageSetup.paperSize === 'LEGAL' ? '215.9mm' : '210mm',
+                  minHeight: pageSetup.paperSize === 'LEGAL' ? '355.6mm' : '297mm',
+                  paddingTop: `${pageSetup.margins.top}in`,
+                  paddingBottom: `${pageSetup.margins.bottom}in`,
+                  paddingLeft: `${pageSetup.margins.left}in`,
+                  paddingRight: `${pageSetup.margins.right}in`,
+                }}
+              >
+                <div
+                  ref={editorRef}
+                  contentEditable
+                  suppressContentEditableWarning
+                  onInput={(e) => updateActivePartHtml((e.currentTarget as HTMLDivElement).innerHTML)}
+                  className="outline-none min-h-[220mm] text-[#111827] border border-dashed border-slate-200/80 p-1 focus:border-[#B4882E]/50 [&_table]:w-full [&_table]:border-collapse [&_th]:border [&_th]:border-slate-400 [&_th]:p-1.5 [&_td]:border [&_td]:border-slate-300 [&_td]:p-1.5 [&_table[data-border='none']_td]:border-0"
+                  style={{
+                    fontFamily: `"${pageSetup.fontFamily}", "Noto Sans Devanagari", Georgia, serif`,
+                    fontSize: `${pageSetup.bodyFontSizePt}pt`,
+                    lineHeight: pageSetup.lineSpacing,
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+        </form>
+      )}
+
+      {/* TAB 2: UPLOAD EXISTING .DOCX / .ODT */}
+      {activeTab === 'upload' && (
+        <section className="bg-white border border-slate-200 rounded-lg p-6 space-y-5">
+          <div className="border-b border-slate-100 pb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-base font-semibold text-[#0A1628]">
+                Upload Real Case Word (.docx) or LibreOffice Writer (.odt) Master Template
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Chamber Draft clones your uploaded archive byte-for-byte on export—preserving 100% of margins, fonts, styles, borders, and page finishing—and alters, repeats, or deletes only mapped content blocks.
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={handleSaveUploadedTemplate} className="space-y-4">
+            <label className="flex flex-col items-center justify-center px-4 py-8 border border-dashed border-slate-300 rounded-md bg-slate-50/70 hover:bg-slate-50 cursor-pointer text-center">
+              <Upload className="w-6 h-6 text-[#B4882E] mb-2" />
+              <span className="text-xs font-medium text-[#0A1628]">
+                {isInspectingUpload
+                  ? 'Inspecting template XML & classifying slots...'
+                  : uploadedFileMeta
+                    ? `${uploadedFileMeta.fileName} (${(uploadedFileMeta.fileSizeBytes / 1024).toFixed(1)} KB)`
+                    : 'Select a filed .docx or LibreOffice .odt case file from your computer'}
+              </span>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".docx,.odt,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.oasis.opendocument.text"
+                onChange={handleFileChange}
+                className="hidden"
+              />
+            </label>
+
+            {uploadStatus && (
+              <div className="p-3 text-xs bg-slate-50 border border-slate-200 rounded text-slate-700">
+                {uploadStatus}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Template Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="e.g., My High Court Bail Master (.odt)"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Proceeding Type
+                </label>
+                <select
+                  value={proceedingTypeId}
+                  onChange={(e) => setProceedingTypeId(e.target.value)}
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md bg-white"
+                >
+                  {proceedings.map((cat) => (
+                    <optgroup key={cat.id} label={cat.name}>
+                      {cat.items.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Court / Language
+                </label>
+                <div className="flex gap-1.5">
+                  <select
+                    value={language}
+                    onChange={(e) => setLanguage(e.target.value as DraftLanguage)}
+                    className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-md bg-white"
+                  >
+                    <option value="English">English</option>
+                    <option value="Hindi">Hindi</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            {uploadedFileMeta?.blueprint && (
+              <div className="border border-slate-200 rounded-md overflow-hidden">
+                <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-semibold text-[#0A1628]">
+                    Detected Template Blueprint ({uploadedFileMeta.blueprint.archiveFormat.toUpperCase()} · {uploadedFileMeta.blueprint.inspectionSource})
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono-tabular text-slate-600">
+                    <span>Blocks: {uploadedFileMeta.blueprint.summary.totalNodes}</span>
+                    <span>Facts: {uploadedFileMeta.blueprint.summary.factsCount}</span>
+                    <span>Grounds: {uploadedFileMeta.blueprint.summary.groundsCount}</span>
+                    <span>Chronology: {uploadedFileMeta.blueprint.summary.chronologyRowsCount}</span>
+                    <span>Annexures: {uploadedFileMeta.blueprint.summary.annexureRowsCount}</span>
+                  </div>
+                </div>
+                <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
+                  {uploadedFileMeta.blueprint.nodes.map((node, idx) => (
+                    <div
+                      key={node.nodeId}
+                      className="px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs hover:bg-slate-50/70"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono-tabular text-[11px] text-slate-400">
+                            #{idx + 1}
+                          </span>
+                          <span className="text-[10px] uppercase font-mono-tabular px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded">
+                            {node.kind === 'table_row' ? 'Table Row' : node.isListItem ? 'List Item' : 'Para'}
+                          </span>
+                          <span className="text-slate-800 truncate">{node.text}</span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <select
+                          value={node.role}
+                          onChange={(e) =>
+                            handleUpdateUploadBlueprintNode(node.nodeId, {
+                              role: e.target.value as TemplateSlotRole,
+                            })
+                          }
+                          className="px-2 py-1 text-[11px] border border-slate-300 rounded bg-white"
+                        >
+                          <option value="court_heading">Court Heading</option>
+                          <option value="case_number">Case No.</option>
+                          <option value="police_crime_particulars">Police / Crime Particulars</option>
+                          <option value="statutory_provisions">Statutory Provisions</option>
+                          <option value="standard_cause_title_petitioner">Std Petitioner</option>
+                          <option value="standard_cause_title_respondent">Std Respondent</option>
+                          <option value="elaborate_petitioner">Elaborate Petitioner</option>
+                          <option value="elaborate_respondent">Elaborate Respondent</option>
+                          <option value="chronology_heading">Chronology Heading</option>
+                          <option value="chronology_row">Chronology Row</option>
+                          <option value="facts_heading">Facts Heading</option>
+                          <option value="fact_paragraph">Fact Paragraph</option>
+                          <option value="grounds_heading">Grounds Heading</option>
+                          <option value="ground_paragraph">Ground Paragraph</option>
+                          <option value="interim_relief">Interim Relief</option>
+                          <option value="prayer">Prayer</option>
+                          <option value="counsel_signoff">Counsel / Place / Date</option>
+                          <option value="affidavit_heading">Affidavit Heading</option>
+                          <option value="affidavit_deponent">Affidavit Deponent</option>
+                          <option value="affidavit_para">Affidavit Para</option>
+                          <option value="affidavit_verification">Affidavit Verification</option>
+                          <option value="annexure_row">Annexure / Index Row</option>
+                          <option value="placeholder_token">Token Slot</option>
+                          <option value="keep_verbatim">Keep Verbatim</option>
+                          <option value="optional_deletable">Optional / Delete</option>
+                        </select>
+                        <select
+                          value={node.lockMode}
+                          onChange={(e) =>
+                            handleUpdateUploadBlueprintNode(node.nodeId, {
+                              lockMode: e.target.value as TemplateNodeLockMode,
+                            })
+                          }
+                          className="px-2 py-1 text-[11px] border border-slate-300 rounded bg-white"
+                        >
+                          <option value="auto">Auto Map</option>
+                          <option value="keep_verbatim">Lock Verbatim</option>
+                          <option value="delete_if_unused">Delete in Clones</option>
+                        </select>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={!uploadedFileMeta || isInspectingUpload}
+              className="px-4 py-2 text-xs font-medium bg-[#0A1628] disabled:opacity-50 text-white rounded-md"
+            >
+              Register Clone-Ready Master Template
+            </button>
+          </form>
+        </section>
+      )}
+
+      {/* TAB 3: SAVED FORMATS */}
+      {activeTab === 'saved' && (
+        <section className="bg-white border border-slate-200 rounded-lg divide-y divide-slate-100">
+          <div className="px-5 py-4 flex items-center justify-between">
+            <h3 className="text-base font-semibold text-[#0A1628]">
+              Saved Chamber Formats ({templates.length})
+            </h3>
+            <button
+              type="button"
+              onClick={handleStartBlankBuilder}
+              className="text-xs font-medium text-[#9A7020] hover:underline"
+            >
+              + Create Format in Builder
+            </button>
+          </div>
+
+          {templates.length === 0 ? (
+            <div className="p-8 text-center space-y-3">
+              <FileCode2 className="w-8 h-8 text-slate-300 mx-auto" />
+              <div className="text-sm font-medium text-[#0A1628]">
+                No formats created yet — clean slate ready for your instructions
+              </div>
+              <p className="text-xs text-slate-500 max-w-md mx-auto">
+                Upload a real filed .docx or .odt case template for exact archive cloning, or build a multi-part format in the LibreOffice-style Template Builder.
+              </p>
+              <button
+                type="button"
+                onClick={handleStartBlankBuilder}
+                className="px-4 py-2 text-xs font-medium bg-[#0A1628] text-white rounded-md"
+              >
+                Open Template Builder
+              </button>
+            </div>
+          ) : (
+            templates.map((tpl) => {
+              const isBinaryArchive = Boolean(tpl.docxBinaryBase64);
+              const isOdt = tpl.fileName.toLowerCase().endsWith('.odt');
+              return (
+                <div
+                  key={tpl.id}
+                  className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                      <span className="text-sm font-semibold text-[#0A1628]">{tpl.name}</span>
+                      {isBinaryArchive && (
+                        <span className="text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800">
+                          {isOdt ? 'ODT Clone-Ready' : 'DOCX Clone-Ready'}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs text-slate-600 mt-1">
+                      {tpl.proceedingName} · {tpl.court} · {tpl.language}
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5 font-mono-tabular">
+                      {tpl.documentStructure} · {tpl.formattingMeta.margins} · {tpl.formattingMeta.primaryFont}{' '}
+                      {tpl.formattingMeta.fontSize}
+                      {tpl.blueprint
+                        ? ` · Slots: ${tpl.blueprint.summary.factsCount}F / ${tpl.blueprint.summary.groundsCount}G / ${tpl.blueprint.summary.annexureRowsCount}A`
+                        : ''}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {isBinaryArchive ? (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenSavedBlueprintInspector(tpl)}
+                        className="px-3 py-1.5 text-xs font-medium bg-[#0A1628] text-white rounded"
+                      >
+                        Inspect / Tag Slots
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleLoadTemplateIntoBuilder(tpl)}
+                        className="px-3 py-1.5 text-xs font-medium bg-[#0A1628] text-white rounded"
+                      >
+                        Edit in Builder
+                      </button>
+                    )}
+                    {tpl.docxBinaryBase64 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          triggerDownloadBytes(
+                            base64ToUint8Array(tpl.docxBinaryBase64!),
+                            tpl.fileName,
+                            isOdt
+                              ? 'application/vnd.oasis.opendocument.text'
+                              : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+                          )
+                        }
+                        className="px-2.5 py-1.5 text-xs border border-slate-300 rounded font-mono-tabular"
+                      >
+                        {isOdt ? '.odt' : '.docx'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onDeleteTemplate(tpl.id)}
+                      className="p-1.5 text-slate-400 hover:text-red-600"
+                      title="Delete Template"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </section>
+      )}
+
+      {/* Modal: Saved Template Blueprint Slot Inspector */}
+      {inspectingSavedTpl && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-lg max-w-4xl w-full max-h-[88vh] flex flex-col">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-semibold text-[#0A1628]">
+                  Template Slot Blueprint — {inspectingSavedTpl.name}
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Adjust which paragraphs or table rows get replaced, repeated, locked verbatim, or deleted during backend cloning.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInspectingSavedTpl(null)}
+                className="text-xs text-slate-500 hover:text-slate-800 px-2 py-1"
+              >
+                Close
+              </button>
+            </div>
+            <div className="overflow-y-auto flex-1 divide-y divide-slate-100 p-2">
+              {(inspectingSavedTpl.blueprint?.nodes || []).map((node, idx) => (
+                <div
+                  key={node.nodeId}
+                  className="px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs hover:bg-slate-50"
+                >
+                  <div className="min-w-0 flex-1 flex items-center gap-2">
+                    <span className="font-mono-tabular text-[11px] text-slate-400">
+                      #{idx + 1}
+                    </span>
+                    <span className="text-[10px] uppercase font-mono-tabular px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded">
+                      {node.kind === 'table_row' ? 'Row' : node.isListItem ? 'List' : 'Para'}
+                    </span>
+                    <span className="text-slate-800 truncate">{node.text}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <select
+                      value={node.role}
+                      onChange={(e) => {
+                        const role = e.target.value as TemplateSlotRole;
+                        setInspectingSavedTpl((prev) => {
+                          if (!prev?.blueprint) return prev;
+                          const nextNodes = prev.blueprint.nodes.map((n) =>
+                            n.nodeId === node.nodeId ? { ...n, role } : n
+                          );
+                          return {
+                            ...prev,
+                            blueprint: {
+                              ...prev.blueprint,
+                              nodes: nextNodes,
+                              summary: {
+                                totalNodes: nextNodes.length,
+                                factsCount: nextNodes.filter((n) => n.role === 'fact_paragraph').length,
+                                groundsCount: nextNodes.filter((n) => n.role === 'ground_paragraph').length,
+                                chronologyRowsCount: nextNodes.filter((n) => n.role === 'chronology_row').length,
+                                annexureRowsCount: nextNodes.filter((n) => n.role === 'annexure_row').length,
+                                hasTokens: nextNodes.some((n) => (n.detectedTokens?.length || 0) > 0),
+                              },
+                            },
+                          };
+                        });
+                      }}
+                      className="px-2 py-1 text-[11px] border border-slate-300 rounded bg-white"
+                    >
+                      <option value="court_heading">Court Heading</option>
+                      <option value="case_number">Case No.</option>
+                      <option value="police_crime_particulars">Police / Crime Particulars</option>
+                      <option value="statutory_provisions">Statutory Provisions</option>
+                      <option value="standard_cause_title_petitioner">Std Petitioner</option>
+                      <option value="standard_cause_title_respondent">Std Respondent</option>
+                      <option value="elaborate_petitioner">Elaborate Petitioner</option>
+                      <option value="elaborate_respondent">Elaborate Respondent</option>
+                      <option value="chronology_heading">Chronology Heading</option>
+                      <option value="chronology_row">Chronology Row</option>
+                      <option value="facts_heading">Facts Heading</option>
+                      <option value="fact_paragraph">Fact Paragraph</option>
+                      <option value="grounds_heading">Grounds Heading</option>
+                      <option value="ground_paragraph">Ground Paragraph</option>
+                      <option value="interim_relief">Interim Relief</option>
+                      <option value="prayer">Prayer</option>
+                      <option value="counsel_signoff">Counsel / Place / Date</option>
+                      <option value="affidavit_heading">Affidavit Heading</option>
+                      <option value="affidavit_deponent">Affidavit Deponent</option>
+                      <option value="affidavit_para">Affidavit Para</option>
+                      <option value="affidavit_verification">Affidavit Verification</option>
+                      <option value="annexure_row">Annexure / Index Row</option>
+                      <option value="placeholder_token">Token Slot</option>
+                      <option value="keep_verbatim">Keep Verbatim</option>
+                      <option value="optional_deletable">Optional / Delete</option>
+                    </select>
+                    <select
+                      value={node.lockMode}
+                      onChange={(e) => {
+                        const lockMode = e.target.value as TemplateNodeLockMode;
+                        setInspectingSavedTpl((prev) => {
+                          if (!prev?.blueprint) return prev;
+                          const nextNodes = prev.blueprint.nodes.map((n) =>
+                            n.nodeId === node.nodeId ? { ...n, lockMode } : n
+                          );
+                          return {
+                            ...prev,
+                            blueprint: { ...prev.blueprint, nodes: nextNodes },
+                          };
+                        });
+                      }}
+                      className="px-2 py-1 text-[11px] border border-slate-300 rounded bg-white"
+                    >
+                      <option value="auto">Auto Map</option>
+                      <option value="keep_verbatim">Lock Verbatim</option>
+                      <option value="delete_if_unused">Delete in Clones</option>
+                    </select>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="px-5 py-3 border-t border-slate-200 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setInspectingSavedTpl(null)}
+                className="px-3.5 py-1.5 text-xs border border-slate-300 rounded"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveSavedBlueprintChanges}
+                className="px-4 py-1.5 text-xs font-medium bg-[#0A1628] text-white rounded"
+              >
+                Save Slot Blueprint
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

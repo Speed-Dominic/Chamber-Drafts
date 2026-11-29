@@ -1,0 +1,520 @@
+import React, { useMemo, useState } from 'react';
+import {
+  CheckCircle2,
+  Download,
+  Eye,
+  FileText,
+  Folder,
+  Printer,
+  ScrollText,
+  X,
+} from 'lucide-react';
+import { CaseMatter, GeneratedDocument, LegalDraft, MasterTemplate } from '../types/legal';
+import {
+  arrayBufferToBase64,
+  base64ToUint8Array,
+  generateDocxFromDraft,
+  generatePdfFromDraft,
+  triggerDownloadBytes,
+} from '../services/documentEngine';
+
+interface DocumentCentreViewProps {
+  cases: CaseMatter[];
+  drafts: LegalDraft[];
+  templates?: MasterTemplate[];
+  documents: GeneratedDocument[];
+  previewDoc: GeneratedDocument | null;
+  onSetPreviewDoc: (doc: GeneratedDocument | null) => void;
+  onOpenCaseInStudio: (matterId: string, draftId?: string) => void;
+  onSaveDocument: (doc: GeneratedDocument) => Promise<void>;
+  onSaveDraft: (draft: LegalDraft) => Promise<void>;
+  onLogAudit: (
+    action: string,
+    category: 'Case' | 'Draft' | 'Document' | 'Template' | 'Cloud AI' | 'Security',
+    details: string
+  ) => Promise<void>;
+  advocateName: string;
+}
+
+export const DocumentCentreView: React.FC<DocumentCentreViewProps> = ({
+  cases,
+  drafts,
+  templates = [],
+  documents,
+  previewDoc,
+  onSetPreviewDoc,
+  onOpenCaseInStudio,
+  onSaveDocument,
+  onSaveDraft,
+  onLogAudit,
+  advocateName,
+}) => {
+  const [selectedFolder, setSelectedFolder] = useState<string>('ALL');
+  const [formatFilter, setFormatFilter] = useState<'ALL' | 'DOCX' | 'ODT' | 'PDF'>('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const folders = useMemo(() => {
+    const map = new Map<string, { folderPath: string; matterTitle: string; count: number }>();
+    for (const doc of documents) {
+      const existing = map.get(doc.folderPath);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        map.set(doc.folderPath, {
+          folderPath: doc.folderPath,
+          matterTitle: doc.matterTitle,
+          count: 1,
+        });
+      }
+    }
+    return Array.from(map.values());
+  }, [documents]);
+
+  const filteredDocs = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return documents.filter((d) => {
+      if (selectedFolder !== 'ALL' && d.folderPath !== selectedFolder) return false;
+      if (formatFilter !== 'ALL' && d.format !== formatFilter) return false;
+      if (
+        q &&
+        !d.fileName.toLowerCase().includes(q) &&
+        !d.matterTitle.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [documents, selectedFolder, formatFilter, searchQuery]);
+
+  const handleDownload = async (doc: GeneratedDocument) => {
+    const bytes = base64ToUint8Array(doc.binaryBase64);
+    const mime =
+      doc.format === 'DOCX'
+        ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+        : doc.format === 'ODT'
+          ? 'application/vnd.oasis.opendocument.text'
+          : 'application/pdf';
+    triggerDownloadBytes(bytes, doc.fileName, mime);
+    const updated: GeneratedDocument = {
+      ...doc,
+      lastAccessedAt: new Date().toISOString(),
+    };
+    await onSaveDocument(updated);
+    await onLogAudit('Downloaded Document', 'Document', `${doc.fileName} (${doc.format})`);
+  };
+
+  const handlePreview = async (doc: GeneratedDocument) => {
+    const updated: GeneratedDocument = {
+      ...doc,
+      lastAccessedAt: new Date().toISOString(),
+    };
+    await onSaveDocument(updated);
+    onSetPreviewDoc(updated);
+  };
+
+  const handleQuickExportFromDraft = async (draft: LegalDraft, format: 'DOCX' | 'PDF') => {
+    const matchingMatter = cases.find((c) => c.id === draft.matterId);
+    const matchingTemplate = templates.find((t) => t.id === draft.templateId);
+    const safeTitle = draft.matterTitle.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 48);
+    const now = new Date().toISOString();
+    const cleanSlug = draft.matterTitle
+      .replace(/[^a-zA-Z0-9\s-]/g, '')
+      .trim()
+      .replace(/\s+/g, '-')
+      .slice(0, 32);
+
+    if (format === 'DOCX' && draft.clonedArchiveBase64) {
+      const clonedExt = draft.clonedArchiveFormat === 'odt' ? 'odt' : 'docx';
+      const clonedFormat: 'DOCX' | 'ODT' = clonedExt === 'odt' ? 'ODT' : 'DOCX';
+      const fileName =
+        draft.clonedFileName || `${safeTitle}_Cloned_v${draft.version}.${clonedExt}`;
+      const bytes = base64ToUint8Array(draft.clonedArchiveBase64);
+      const mimeType =
+        clonedExt === 'odt'
+          ? 'application/vnd.oasis.opendocument.text'
+          : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+      const newDoc: GeneratedDocument = {
+        id: `doc-${Date.now()}`,
+        matterId: draft.matterId,
+        matterTitle: draft.matterTitle,
+        draftId: draft.id,
+        fileName,
+        folderPath: `/Matters/${cleanSlug || 'Matter'}/`,
+        format: clonedFormat,
+        approvalStatus: draft.approvalStatus,
+        templateUsedName: draft.templateName,
+        fileSizeBytes: bytes.byteLength,
+        binaryBase64: draft.clonedArchiveBase64,
+        textPreview: draft.renderedFullText,
+        htmlPreview: draft.parts[0]?.htmlContent,
+        createdAt: now,
+        lastAccessedAt: now,
+      };
+
+      await onSaveDocument(newDoc);
+      await onLogAudit(
+        `Exported Exact Duplicated ${clonedFormat} from Document Centre`,
+        'Document',
+        fileName
+      );
+      triggerDownloadBytes(bytes, fileName, mimeType);
+      return;
+    }
+
+    const fileName = `${safeTitle}_v${draft.version}.${format.toLowerCase()}`;
+    const bytes =
+      format === 'DOCX'
+        ? await generateDocxFromDraft(draft, matchingTemplate, matchingMatter, draft.formattingProfile)
+        : await generatePdfFromDraft(draft, draft.formattingProfile, matchingMatter);
+
+    const newDoc: GeneratedDocument = {
+      id: `doc-${Date.now()}`,
+      matterId: draft.matterId,
+      matterTitle: draft.matterTitle,
+      draftId: draft.id,
+      fileName,
+      folderPath: `/Matters/${cleanSlug || 'Matter'}/`,
+      format,
+      approvalStatus: draft.approvalStatus,
+      templateUsedName: draft.templateName,
+      fileSizeBytes: bytes.byteLength,
+      binaryBase64: arrayBufferToBase64(bytes.slice().buffer),
+      textPreview: draft.renderedFullText,
+      htmlPreview: draft.parts[0]?.htmlContent,
+      createdAt: now,
+      lastAccessedAt: now,
+    };
+
+    await onSaveDocument(newDoc);
+    await onLogAudit(`Exported ${format} from Document Centre`, 'Document', fileName);
+    triggerDownloadBytes(
+      bytes,
+      fileName,
+      format === 'DOCX'
+        ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+        : 'application/pdf'
+    );
+  };
+
+  const handleApproveDraftFromCentre = async (draft: LegalDraft) => {
+    const now = new Date().toISOString();
+    const updated: LegalDraft = {
+      ...draft,
+      approvalStatus: 'Advocate Approved',
+      approvedBy: advocateName,
+      approvedAt: now,
+      updatedAt: now,
+    };
+    await onSaveDraft(updated);
+    await onLogAudit('Approved Draft in Document Centre', 'Draft', draft.matterTitle);
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Header & Filters */}
+      <section className="bg-white border border-slate-200 rounded-lg p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-lg font-semibold text-[#0A1628]">
+            Document Centre &amp; Matter-Wise Folders
+          </h2>
+          <p className="text-xs text-slate-500 mt-1">
+            All saved drafts, Microsoft Word (.docx), and offline PDF documents organized privately per matter.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search files or matters..."
+            className="px-3 py-2 text-sm border border-slate-300 rounded-md w-56 focus:outline-none focus:border-[#0A1628]"
+          />
+
+          <div className="flex items-center p-1 bg-slate-100 rounded-md">
+            {(['ALL', 'DOCX', 'ODT', 'PDF'] as const).map((fmt) => (
+              <button
+                key={fmt}
+                type="button"
+                onClick={() => setFormatFilter(fmt)}
+                className={`px-3 py-1 text-xs font-medium rounded transition-colors ${
+                  formatFilter === fmt
+                    ? 'bg-white text-[#0A1628] shadow-sm'
+                    : 'text-slate-600 hover:text-[#0A1628]'
+                }`}
+              >
+                {fmt}
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Matter Folders Sidebar (4 cols) */}
+        <section className="lg:col-span-4 bg-white border border-slate-200 rounded-lg divide-y divide-slate-100">
+          <div className="px-5 py-3.5 font-semibold text-sm text-[#0A1628]">
+            Matter-Wise Local Folders
+          </div>
+          <button
+            type="button"
+            onClick={() => setSelectedFolder('ALL')}
+            className={`w-full px-5 py-3 text-left flex items-center justify-between text-xs transition-colors ${
+              selectedFolder === 'ALL'
+                ? 'bg-slate-50 font-semibold text-[#0A1628]'
+                : 'text-slate-700 hover:bg-slate-50/70'
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              <Folder className="w-4 h-4 text-[#B4882E]" />
+              All Matter Folders
+            </span>
+            <span className="font-mono-tabular text-slate-500">{documents.length}</span>
+          </button>
+          {folders.map((folder) => (
+            <button
+              key={folder.folderPath}
+              type="button"
+              onClick={() => setSelectedFolder(folder.folderPath)}
+              className={`w-full px-5 py-3 text-left flex items-center justify-between gap-2 text-xs transition-colors ${
+                selectedFolder === folder.folderPath
+                  ? 'bg-slate-50 font-semibold text-[#0A1628]'
+                  : 'text-slate-700 hover:bg-slate-50/70'
+              }`}
+            >
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <Folder className="w-4 h-4 text-[#B4882E] shrink-0" />
+                  <span className="truncate">{folder.matterTitle}</span>
+                </div>
+                <div className="text-[11px] font-mono-tabular text-slate-400 pl-6 truncate">
+                  {folder.folderPath}
+                </div>
+              </div>
+              <span className="font-mono-tabular text-slate-500 shrink-0">{folder.count}</span>
+            </button>
+          ))}
+        </section>
+
+        {/* Generated Files + Saved Drafts (8 cols) */}
+        <div className="lg:col-span-8 space-y-6">
+          {/* Generated DOCX / PDF Table */}
+          <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-[#0A1628]">
+                Generated Court Documents ({filteredDocs.length})
+              </h3>
+              <span className="text-xs text-slate-500">Offline DOCX &amp; PDF Vault</span>
+            </div>
+
+            {filteredDocs.length === 0 ? (
+              <div className="p-6 text-sm text-slate-500">
+                No documents match the current folder or format filter. Export a draft below or from Drafting Studio.
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {filteredDocs.map((doc) => (
+                  <div
+                    key={doc.id}
+                    className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/60"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <FileText className="w-4 h-4 text-[#0A1628] shrink-0" />
+                        <span className="text-sm font-semibold text-[#0A1628] truncate">
+                          {doc.fileName}
+                        </span>
+                      </div>
+                      <div className="text-xs text-slate-500 mt-1 pl-6">
+                        <span>{doc.format}</span>
+                        <span aria-hidden="true"> · </span>
+                        <span className="font-mono-tabular">
+                          {(doc.fileSizeBytes / 1024).toFixed(1)} KB
+                        </span>
+                        <span aria-hidden="true"> · </span>
+                        <span
+                          className={
+                            doc.approvalStatus === 'Advocate Approved'
+                              ? 'text-emerald-700 font-medium'
+                              : 'text-amber-700 font-medium'
+                          }
+                        >
+                          {doc.approvalStatus}
+                        </span>
+                        <span aria-hidden="true"> · </span>
+                        <span className="font-mono-tabular">{doc.folderPath}</span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0 pl-6 sm:pl-0">
+                      <button
+                        type="button"
+                        onClick={() => handlePreview(doc)}
+                        className="px-2.5 py-1.5 text-xs font-medium border border-slate-300 rounded hover:bg-slate-50 flex items-center gap-1"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        Preview
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDownload(doc)}
+                        className="px-3 py-1.5 text-xs font-medium bg-[#0A1628] text-white rounded hover:bg-[#132644] flex items-center gap-1"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        Download
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* Saved Drafts Ready for Review / Export */}
+          <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <ScrollText className="w-4 h-4 text-[#B4882E]" />
+                <h3 className="text-sm font-semibold text-[#0A1628]">
+                  Saved Matter Drafts ({drafts.length})
+                </h3>
+              </div>
+              <span className="text-xs text-slate-500">
+                {cases.length} total case files
+              </span>
+            </div>
+            {drafts.length === 0 ? (
+              <div className="p-6 text-sm text-slate-500">
+                No saved drafts yet. Compile or edit a petition in Drafting Studio to save it here.
+              </div>
+            ) : (
+            <div className="divide-y divide-slate-100">
+              {drafts.map((draft) => (
+                <div
+                  key={draft.id}
+                  className="px-5 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-[#0A1628] truncate">
+                      {draft.matterTitle}
+                    </div>
+                    <div className="text-xs text-slate-500 mt-0.5">
+                      {draft.proceedingName} · v<span className="font-mono-tabular">{draft.version}</span> ·{' '}
+                      <span
+                        className={
+                          draft.approvalStatus === 'Advocate Approved'
+                            ? 'text-emerald-700 font-medium'
+                            : 'text-amber-700 font-medium'
+                        }
+                      >
+                        {draft.approvalStatus}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {draft.approvalStatus !== 'Advocate Approved' && (
+                      <button
+                        type="button"
+                        onClick={() => handleApproveDraftFromCentre(draft)}
+                        className="px-2.5 py-1.5 text-xs font-medium border border-emerald-300 text-emerald-800 bg-emerald-50 rounded flex items-center gap-1"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Approve
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onOpenCaseInStudio(draft.matterId, draft.id)}
+                      className="px-2.5 py-1.5 text-xs font-medium border border-slate-300 rounded hover:bg-slate-50"
+                    >
+                      Edit Draft
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleQuickExportFromDraft(draft, 'DOCX')}
+                      className="px-2.5 py-1.5 text-xs font-medium bg-[#0A1628] text-white rounded"
+                    >
+                      {draft.clonedArchiveBase64
+                        ? draft.clonedArchiveFormat === 'odt'
+                          ? 'ODT (Exact)'
+                          : 'DOCX (Exact)'
+                        : 'DOCX'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleQuickExportFromDraft(draft, 'PDF')}
+                      className="px-2.5 py-1.5 text-xs font-medium border border-[#0A1628] text-[#0A1628] rounded"
+                    >
+                      PDF
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+            )}
+          </section>
+        </div>
+      </div>
+
+      {/* Document Preview Modal */}
+      {previewDoc && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-lg max-w-4xl w-full max-h-[92vh] flex flex-col">
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <h3 className="text-base font-semibold text-[#0A1628] truncate">
+                  {previewDoc.fileName}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {previewDoc.folderPath} · {previewDoc.format} · {previewDoc.approvalStatus}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="px-3 py-1.5 text-xs font-medium border border-slate-300 rounded flex items-center gap-1"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  Print
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDownload(previewDoc)}
+                  className="px-3 py-1.5 text-xs font-medium bg-[#0A1628] text-white rounded flex items-center gap-1"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Download {previewDoc.format}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSetPreviewDoc(null)}
+                  className="p-1 text-slate-400 hover:text-slate-700"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div className="p-6 bg-slate-100 overflow-y-auto flex-1">
+              {previewDoc.htmlPreview ? (
+                <div
+                  id="printable-court-document"
+                  className="court-sheet bg-white max-w-[210mm] mx-auto px-14 py-12 border border-slate-300 shadow-sm text-[15px]"
+                  dangerouslySetInnerHTML={{ __html: previewDoc.htmlPreview }}
+                />
+              ) : (
+                <div
+                  id="printable-court-document"
+                  className="court-sheet bg-white max-w-[210mm] mx-auto px-14 py-12 border border-slate-300 shadow-sm whitespace-pre-wrap text-[15px]"
+                >
+                  {previewDoc.textPreview}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

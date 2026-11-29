@@ -1,0 +1,8 @@
+{
+  "name": "CHAMBER DRAFT",
+  "description": "Private local-first legal drafting chamber for Indian advocates practicing before the High Court of Madhya Pradesh and subordinate courts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
