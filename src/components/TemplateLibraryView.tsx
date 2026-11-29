@@ -17,6 +17,8 @@ import {
   Plus,
   RefreshCw,
   Save,
+  Search,
+  SlidersHorizontal,
   Table2,
   Trash2,
   Underline,
@@ -56,6 +58,12 @@ import {
   renderClonedArchivePreviewHtml,
 } from '../services/templateCloneClient';
 import { WordFormatStudio } from './WordFormatStudio';
+import {
+  filterSavedTemplates,
+  formatBlueprintSummary,
+  formatMarginSummary,
+  type SavedFormatSourceFilter,
+} from '../utils/templateFormatHelpers';
 
 interface TemplateLibraryViewProps {
   templates: MasterTemplate[];
@@ -123,6 +131,9 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   const [isInspectingUpload, setIsInspectingUpload] = useState(false);
   const [inspectingSavedTpl, setInspectingSavedTpl] = useState<MasterTemplate | null>(null);
+  const [savedSearchQuery, setSavedSearchQuery] = useState('');
+  const [savedSourceFilter, setSavedSourceFilter] = useState<SavedFormatSourceFilter>('all');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   // Multi-Template CRUD helpers (Preview, Rename/Recategorize, Replace Archive)
   const replaceArchiveInputRef = useRef<HTMLInputElement | null>(null);
@@ -713,8 +724,8 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
   return (
     <div className="space-y-5">
       {/* Top Mode Navigation */}
-      <div className="bg-white dark:bg-[#07090D] border border-slate-200 dark:border-[#1E2533] rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-[#0B0E14] border border-transparent dark:border-[#1E2533] rounded-lg">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-200/70 dark:bg-[#0B0E14] border border-slate-200 dark:border-[#1E2533] rounded-lg">
           <button
             type="button"
             onClick={() => setActiveTab('builder')}
@@ -751,7 +762,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('saved')}
-            className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+            className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 tabular-nums ${
               activeTab === 'saved'
                 ? 'bg-white dark:bg-[#131926] text-[#0A1628] dark:text-slate-100 shadow-sm'
                 : 'text-slate-600 dark:text-slate-400 hover:text-[#0A1628] dark:hover:text-slate-200'
@@ -764,7 +775,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
         <button
           type="button"
           onClick={handleStartBlankBuilder}
-          className="px-3 py-1.5 text-xs font-medium border border-slate-300 dark:border-[#232B3A] bg-white dark:bg-[#0D1119] rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#131926] flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+          className="h-9 px-3.5 text-xs font-medium border border-slate-300 dark:border-[#232B3A] bg-white dark:bg-[#0D1119] rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#131926] flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
         >
           <Plus className="w-3.5 h-3.5" />
           New Blank Multi-Part Format
@@ -1202,7 +1213,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                       {side}:
                       <input
                         type="number"
-                        step="0.05"
+                        step="0.01"
                         min="0.25"
                         max="3.0"
                         value={pageSetup.margins[side]}
@@ -1534,179 +1545,398 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
       )}
 
       {/* TAB 3: SAVED FORMATS */}
-      {activeTab === 'saved' && (
-        <section className="bg-white dark:bg-[#07090D] border border-slate-200 dark:border-[#1E2533] rounded-xl divide-y divide-slate-100 dark:divide-[#1E2533]">
-          <div className="px-5 py-4 flex items-center justify-between">
-            <h3 className="text-base font-semibold text-[#0A1628] dark:text-slate-100">
-              Saved Chamber Formats ({templates.length})
-            </h3>
-            <button
-              type="button"
-              onClick={handleStartBlankBuilder}
-              className="text-xs font-medium text-[#9A7020] dark:text-[#D4AE5D] hover:underline"
-            >
-              + Create Format in Builder
-            </button>
-          </div>
+      {activeTab === 'saved' && (() => {
+        const filteredTemplates = filterSavedTemplates(
+          templates,
+          savedSearchQuery,
+          savedSourceFilter
+        );
+        const uploadedCount = templates.filter(
+          (t) => Boolean(t.docxBinaryBase64) || t.builderMode === 'uploaded-file'
+        ).length;
+        const builderCount = templates.length - uploadedCount;
 
-          <input
-            ref={replaceArchiveInputRef}
-            type="file"
-            accept=".docx,.odt"
-            onChange={handleReplaceArchiveFileSelected}
-            className="hidden"
-          />
+        return (
+          <section className="space-y-4">
+            {/* Section Header + Search & Filter Toolbar */}
+            <div className="bg-white dark:bg-[#07090D] border border-slate-200 dark:border-[#1E2533] rounded-xl p-5 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-semibold text-[#0A1628] dark:text-slate-100 tabular-nums">
+                    Saved Chamber Formats ({templates.length})
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Manage uploaded .docx/.odt court masters and multi-part builder templates used in Drafting Studio.
+                  </p>
+                </div>
 
-          {templates.length === 0 ? (
-            <div className="p-8 text-center space-y-3">
-              <FileCode2 className="w-8 h-8 text-slate-300 dark:text-slate-600 mx-auto" />
-              <div className="text-sm font-medium text-[#0A1628] dark:text-slate-100">
-                No formats created yet — clean slate ready for your instructions
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('upload')}
+                    className="h-9 px-3.5 text-xs font-medium border border-slate-300 dark:border-[#232B3A] bg-white dark:bg-[#0D1119] hover:bg-slate-50 dark:hover:bg-[#131926] text-slate-700 dark:text-slate-200 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Upload .docx / .odt</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleStartBlankBuilder}
+                    className="h-9 px-3.5 text-xs font-medium bg-[#0A1628] dark:bg-[#C59B43] hover:bg-[#132644] dark:hover:bg-[#D4AE5D] text-white dark:text-black rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Create in Builder</span>
+                  </button>
+                </div>
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-                Upload a real filed .docx or .odt case template for exact archive cloning, or build a multi-part format in the LibreOffice-style Template Builder.
-              </p>
-              <button
-                type="button"
-                onClick={handleStartBlankBuilder}
-                className="px-4 py-2 text-xs font-medium bg-[#0A1628] dark:bg-[#C59B43] hover:bg-[#132644] dark:hover:bg-[#D4AE5D] text-white dark:text-black rounded-lg transition-colors"
-              >
-                Open Template Builder
-              </button>
-            </div>
-          ) : (
-            templates.map((tpl) => {
-              const isBinaryArchive = Boolean(tpl.docxBinaryBase64);
-              const isOdt = tpl.fileName.toLowerCase().endsWith('.odt');
-              const fp = tpl.blueprint?.formattingProfile;
-              const sig = tpl.blueprint?.proceedingSignals;
-              const modifiedStr = new Date(tpl.updatedAt || tpl.uploadedAt).toLocaleDateString('en-IN');
-              return (
-                <div
-                  key={tpl.id}
-                  className="px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
-                >
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
-                      <span className="text-sm font-semibold text-[#0A1628] dark:text-slate-100">{tpl.name}</span>
-                      <span className="text-[11px] font-mono-tabular text-slate-500 dark:text-slate-400">
-                        v{tpl.version || 1} · Updated {modifiedStr}
-                      </span>
-                      {isBinaryArchive && (
-                        <span className="text-[11px] font-medium text-emerald-800 dark:text-emerald-400">
-                          · {isOdt ? 'ODT Clone-Ready' : 'DOCX Clone-Ready'}
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-xs text-slate-600 dark:text-slate-300 mt-1">
-                      {tpl.proceedingName} · {tpl.court} · {tpl.language}
-                      {sig && sig.detectedFamily !== 'other'
-                        ? ` · Blueprint Signal: ${sig.detectedFamily} (${sig.confidence})`
-                        : ''}
-                    </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 font-mono-tabular">
-                      {tpl.documentStructure} · {tpl.formattingMeta.margins} · {tpl.formattingMeta.primaryFont}{' '}
-                      {tpl.formattingMeta.fontSize}
-                      {fp
-                        ? ` · ${fp.paperSize} ${fp.orientation}${fp.hasHeader ? ' · Hdr' : ''}${fp.hasFooter ? ' · Ftr' : ''}${fp.hasPageNumbering ? ' · PgNo' : ''}`
-                        : ''}
-                      {tpl.blueprint
-                        ? ` · 1.Const:${tpl.blueprint.summary.constantCount ?? '—'} · 2.Change:${tpl.blueprint.summary.changeableCount ?? '—'} · 3.Replace:${tpl.blueprint.summary.replaceableCount ?? '—'}`
-                        : ''}
-                    </div>
+
+              {templates.length > 0 && (
+                <div className="pt-3 border-t border-slate-100 dark:border-[#161B26] flex flex-col md:flex-row md:items-center justify-between gap-3">
+                  <div className="relative flex-1 max-w-md">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={savedSearchQuery}
+                      onChange={(e) => setSavedSearchQuery(e.target.value)}
+                      placeholder="Search by format name, proceeding, court, or file..."
+                      aria-label="Search saved formats"
+                      className="w-full h-9 pl-9 pr-3 text-xs border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
+                    />
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-[#0B0E14] border border-slate-200 dark:border-[#1E2533] rounded-lg self-start md:self-auto">
                     <button
                       type="button"
-                      onClick={() => handlePreviewTemplate(tpl)}
-                      className="px-2.5 py-1.5 text-xs font-medium border border-slate-300 dark:border-[#232B3A] bg-white dark:bg-[#0D1119] hover:bg-slate-50 dark:hover:bg-[#131926] text-[#0A1628] dark:text-slate-200 rounded-lg flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
+                      onClick={() => setSavedSourceFilter('all')}
+                      className={`px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap tabular-nums ${
+                        savedSourceFilter === 'all'
+                          ? 'bg-white dark:bg-[#131926] text-[#0A1628] dark:text-slate-100 shadow-sm'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-[#0A1628] dark:hover:text-slate-200'
+                      }`}
                     >
-                      <Eye className="w-3.5 h-3.5" />
-                      Preview
+                      All ({templates.length})
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleOpenRenameModal(tpl)}
-                      className="px-2.5 py-1.5 text-xs font-medium border border-slate-300 dark:border-[#232B3A] bg-white dark:bg-[#0D1119] hover:bg-slate-50 dark:hover:bg-[#131926] text-[#0A1628] dark:text-slate-200 rounded-lg flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
+                      onClick={() => setSavedSourceFilter('uploaded')}
+                      className={`px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap tabular-nums ${
+                        savedSourceFilter === 'uploaded'
+                          ? 'bg-white dark:bg-[#131926] text-[#0A1628] dark:text-slate-100 shadow-sm'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-[#0A1628] dark:hover:text-slate-200'
+                      }`}
                     >
-                      <Edit3 className="w-3.5 h-3.5" />
-                      Rename / Category
+                      Uploaded ({uploadedCount})
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleTriggerReplaceArchive(tpl)}
-                      className="px-2.5 py-1.5 text-xs font-medium border border-slate-300 dark:border-[#232B3A] bg-white dark:bg-[#0D1119] hover:bg-slate-50 dark:hover:bg-[#131926] text-[#0A1628] dark:text-slate-200 rounded-lg flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
-                      title="Upload a new .docx/.odt file for this template (increments version)"
+                      onClick={() => setSavedSourceFilter('builder')}
+                      className={`px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap tabular-nums ${
+                        savedSourceFilter === 'builder'
+                          ? 'bg-white dark:bg-[#131926] text-[#0A1628] dark:text-slate-100 shadow-sm'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-[#0A1628] dark:hover:text-slate-200'
+                      }`}
                     >
-                      <RefreshCw className="w-3.5 h-3.5" />
-                      Replace File
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleOpenInWordStudio(tpl.id)}
-                      className="px-3 py-1.5 text-xs font-medium bg-[#0A1628] dark:bg-[#C59B43] hover:bg-[#132644] dark:hover:bg-[#D4AE5D] text-white dark:text-black rounded-lg whitespace-nowrap shrink-0 transition-colors"
-                    >
-                      Edit as Word Format
-                    </button>
-                    {isBinaryArchive ? (
-                      <button
-                        type="button"
-                        onClick={() => handleOpenSavedBlueprintInspector(tpl)}
-                        className="px-2.5 py-1.5 text-xs font-medium border border-slate-300 dark:border-[#232B3A] bg-white dark:bg-[#0D1119] hover:bg-slate-50 dark:hover:bg-[#131926] text-[#0A1628] dark:text-slate-200 rounded-lg whitespace-nowrap shrink-0 transition-colors"
-                      >
-                        Inspect / Tag Slots
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => handleLoadTemplateIntoBuilder(tpl)}
-                        className="px-2.5 py-1.5 text-xs font-medium border border-slate-300 dark:border-[#232B3A] bg-white dark:bg-[#0D1119] hover:bg-slate-50 dark:hover:bg-[#131926] text-[#0A1628] dark:text-slate-200 rounded-lg whitespace-nowrap shrink-0 transition-colors"
-                      >
-                        Edit in Builder
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => handleDuplicateTemplate(tpl)}
-                      className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-[#0A1628] dark:hover:text-slate-100"
-                      title="Duplicate Template"
-                    >
-                      <Copy className="w-4 h-4" />
-                    </button>
-                    {tpl.docxBinaryBase64 && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          triggerDownloadBytes(
-                            base64ToUint8Array(tpl.docxBinaryBase64!),
-                            tpl.fileName,
-                            isOdt
-                              ? 'application/vnd.oasis.opendocument.text'
-                              : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-                          )
-                        }
-                        className="px-2 py-1.5 text-xs border border-slate-300 dark:border-[#232B3A] bg-white dark:bg-[#0D1119] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#131926] rounded-lg font-mono-tabular transition-colors"
-                      >
-                        {isOdt ? '.odt' : '.docx'}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => onDeleteTemplate(tpl.id)}
-                      className="p-1.5 text-slate-400 dark:text-slate-500 hover:text-red-600 dark:hover:text-red-400"
-                      title="Delete Template"
-                    >
-                      <Trash2 className="w-4 h-4" />
+                      Builder ({builderCount})
                     </button>
                   </div>
                 </div>
-              );
-            })
-          )}
-        </section>
-      )}
+              )}
+            </div>
+
+            <input
+              ref={replaceArchiveInputRef}
+              type="file"
+              accept=".docx,.odt"
+              onChange={handleReplaceArchiveFileSelected}
+              className="hidden"
+            />
+
+            {templates.length === 0 ? (
+              <div className="bg-white dark:bg-[#07090D] border border-slate-200 dark:border-[#1E2533] rounded-xl p-10 text-center space-y-3">
+                <FileCode2 className="w-9 h-9 text-slate-300 dark:text-slate-600 mx-auto" />
+                <div className="text-sm font-semibold text-[#0A1628] dark:text-slate-100">
+                  No formats created yet — clean slate ready for your instructions
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto leading-relaxed">
+                  Upload a real filed .docx or .odt case template for exact archive cloning, or build a multi-part format in the LibreOffice-style Template Builder.
+                </p>
+                <div className="pt-1 flex items-center justify-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('upload')}
+                    className="h-9 px-4 text-xs font-medium border border-slate-300 dark:border-[#232B3A] bg-white dark:bg-[#0D1119] hover:bg-slate-50 dark:hover:bg-[#131926] text-slate-700 dark:text-slate-200 rounded-lg transition-colors"
+                  >
+                    Upload .docx / .odt
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleStartBlankBuilder}
+                    className="h-9 px-4 text-xs font-medium bg-[#0A1628] dark:bg-[#C59B43] hover:bg-[#132644] dark:hover:bg-[#D4AE5D] text-white dark:text-black rounded-lg transition-colors"
+                  >
+                    Open Template Builder
+                  </button>
+                </div>
+              </div>
+            ) : filteredTemplates.length === 0 ? (
+              <div className="bg-white dark:bg-[#07090D] border border-slate-200 dark:border-[#1E2533] rounded-xl p-8 text-center space-y-2.5">
+                <p className="text-sm font-medium text-[#0A1628] dark:text-slate-100">
+                  No saved formats match your current filter
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Clear the search query or switch back to All Formats.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSavedSearchQuery('');
+                    setSavedSourceFilter('all');
+                  }}
+                  className="h-8 px-3.5 text-xs font-medium border border-slate-300 dark:border-[#232B3A] bg-white dark:bg-[#0D1119] hover:bg-slate-50 dark:hover:bg-[#131926] text-slate-700 dark:text-slate-200 rounded-lg transition-colors"
+                >
+                  Reset Filters
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {filteredTemplates.map((tpl) => {
+                  const isBinaryArchive = Boolean(tpl.docxBinaryBase64);
+                  const isOdt = tpl.fileName.toLowerCase().endsWith('.odt');
+                  const fp = tpl.blueprint?.formattingProfile;
+                  const modifiedStr = new Date(tpl.updatedAt || tpl.uploadedAt).toLocaleDateString('en-IN');
+                  const marginSummary = formatMarginSummary(tpl);
+                  const bpSummary = formatBlueprintSummary(tpl);
+                  const isConfirmingDelete = confirmDeleteId === tpl.id;
+
+                  return (
+                    <article
+                      key={tpl.id}
+                      className="bg-white dark:bg-[#07090D] border border-slate-200 dark:border-[#1E2533] rounded-xl p-5 space-y-4 transition-colors hover:border-slate-300 dark:hover:border-[#2B3548]"
+                    >
+                      {/* Tier 1: Format Title, Quiet Metadata & Primary Actions */}
+                      <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
+                        <div className="flex items-start gap-3.5 min-w-0 flex-1">
+                          <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-[#0D1119] border border-slate-200 dark:border-[#1E2533] flex items-center justify-center shrink-0 mt-0.5">
+                            {isBinaryArchive ? (
+                              <CheckCircle2 className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                            ) : (
+                              <FileCode2 className="w-4 h-4 text-[#9A7020] dark:text-[#D4AE5D]" />
+                            )}
+                          </div>
+
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                              <h4 className="text-[15px] font-semibold text-[#0A1628] dark:text-slate-100 leading-snug">
+                                {tpl.name}
+                              </h4>
+                              <span className="text-xs font-mono-tabular text-slate-500 dark:text-slate-400">
+                                v{tpl.version || 1}
+                              </span>
+                              <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
+                                ·
+                              </span>
+                              <span
+                                className={`text-xs font-medium ${
+                                  isBinaryArchive
+                                    ? 'text-emerald-700 dark:text-emerald-400'
+                                    : 'text-[#8C6419] dark:text-[#D4AE5D]'
+                                }`}
+                              >
+                                {isBinaryArchive
+                                  ? `${isOdt ? 'ODT' : 'DOCX'} Clone-Ready`
+                                  : 'Builder Format'}
+                              </span>
+                            </div>
+
+                            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-600 dark:text-slate-400">
+                              <span>{tpl.proceedingName}</span>
+                              <span aria-hidden="true">·</span>
+                              <span>{tpl.court}</span>
+                              <span aria-hidden="true">·</span>
+                              <span>{tpl.language}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="tabular-nums">Updated {modifiedStr}</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handlePreviewTemplate(tpl)}
+                            className="h-9 px-3.5 text-xs font-medium border border-slate-300 dark:border-[#232B3A] bg-white dark:bg-[#0D1119] hover:bg-slate-50 dark:hover:bg-[#131926] text-[#0A1628] dark:text-slate-200 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>Preview</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenInWordStudio(tpl.id)}
+                            className="h-9 px-4 text-xs font-medium bg-[#0A1628] dark:bg-[#C59B43] hover:bg-[#132644] dark:hover:bg-[#D4AE5D] text-white dark:text-black rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                          >
+                            <span>Edit as Word Format</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Tier 2: Clean 4-Column Specification Strip */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 py-3 px-4 rounded-lg bg-slate-50/80 dark:bg-[#0B0E14] border border-slate-100 dark:border-[#161B26]">
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                            Source Archive
+                          </div>
+                          <div
+                            className="text-xs font-medium text-[#0A1628] dark:text-slate-200 mt-0.5 truncate"
+                            title={tpl.fileName}
+                          >
+                            {tpl.fileName}
+                          </div>
+                        </div>
+
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                            Typography &amp; Paper
+                          </div>
+                          <div className="text-xs font-medium text-[#0A1628] dark:text-slate-200 mt-0.5 leading-snug tabular-nums">
+                            {tpl.formattingMeta.primaryFont} · {tpl.formattingMeta.fontSize} ·{' '}
+                            {fp ? `${fp.paperSize} ${fp.orientation}` : tpl.pageSetup?.paperSize || 'A4'}
+                          </div>
+                        </div>
+
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                            Page Margins
+                          </div>
+                          <div className="text-xs font-mono-tabular text-[#0A1628] dark:text-slate-200 mt-0.5 leading-snug">
+                            {marginSummary}
+                          </div>
+                        </div>
+
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                            {tpl.blueprint ? 'Blueprint Slots' : 'Document Structure'}
+                          </div>
+                          <div className="text-xs text-[#0A1628] dark:text-slate-200 mt-0.5 leading-snug tabular-nums">
+                            <span className="font-medium">{bpSummary.primary}</span>
+                            <span className="text-slate-500 dark:text-slate-400"> · {bpSummary.detail}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Tier 3: Cleanly Separated Secondary & Utility Actions */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenRenameModal(tpl)}
+                            className="h-8 px-3 text-xs font-medium border border-slate-200 dark:border-[#232B3A] bg-white dark:bg-[#0D1119] hover:bg-slate-50 dark:hover:bg-[#131926] text-slate-700 dark:text-slate-200 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                          >
+                            <Edit3 className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                            <span>Rename / Category</span>
+                          </button>
+
+                          {isBinaryArchive ? (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenSavedBlueprintInspector(tpl)}
+                              className="h-8 px-3 text-xs font-medium border border-slate-200 dark:border-[#232B3A] bg-white dark:bg-[#0D1119] hover:bg-slate-50 dark:hover:bg-[#131926] text-slate-700 dark:text-slate-200 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                            >
+                              <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                              <span>Inspect / Tag Slots</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleLoadTemplateIntoBuilder(tpl)}
+                              className="h-8 px-3 text-xs font-medium border border-slate-200 dark:border-[#232B3A] bg-white dark:bg-[#0D1119] hover:bg-slate-50 dark:hover:bg-[#131926] text-slate-700 dark:text-slate-200 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                            >
+                              <Edit3 className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                              <span>Edit in Builder</span>
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => handleTriggerReplaceArchive(tpl)}
+                            title="Upload a new .docx/.odt file for this template (increments version)"
+                            className="h-8 px-3 text-xs font-medium border border-slate-200 dark:border-[#232B3A] bg-white dark:bg-[#0D1119] hover:bg-slate-50 dark:hover:bg-[#131926] text-slate-700 dark:text-slate-200 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                            <span>Replace File</span>
+                          </button>
+
+                          {tpl.docxBinaryBase64 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                triggerDownloadBytes(
+                                  base64ToUint8Array(tpl.docxBinaryBase64!),
+                                  tpl.fileName,
+                                  isOdt
+                                    ? 'application/vnd.oasis.opendocument.text'
+                                    : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+                                )
+                              }
+                              className="h-8 px-3 text-xs font-medium font-mono-tabular border border-slate-200 dark:border-[#232B3A] bg-white dark:bg-[#0D1119] hover:bg-slate-50 dark:hover:bg-[#131926] text-slate-700 dark:text-slate-200 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                            >
+                              <Download className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                              <span>{isOdt ? 'Download .odt' : 'Download .docx'}</span>
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-2 ml-auto">
+                          <button
+                            type="button"
+                            onClick={() => handleDuplicateTemplate(tpl)}
+                            className="h-8 px-3 text-xs font-medium border border-slate-200 dark:border-[#232B3A] bg-white dark:bg-[#0D1119] hover:bg-slate-50 dark:hover:bg-[#131926] text-slate-600 dark:text-slate-300 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                            title="Duplicate Template"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>Duplicate</span>
+                          </button>
+
+                          {isConfirmingDelete ? (
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setConfirmDeleteId(null);
+                                  void onDeleteTemplate(tpl.id);
+                                }}
+                                className="h-8 px-3 text-xs font-medium bg-red-600 hover:bg-red-700 text-white rounded-lg whitespace-nowrap transition-colors"
+                              >
+                                Confirm Delete
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="h-8 px-2.5 text-xs font-medium border border-slate-200 dark:border-[#232B3A] bg-white dark:bg-[#0D1119] text-slate-600 dark:text-slate-300 rounded-lg whitespace-nowrap transition-colors"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(tpl.id)}
+                              className="h-8 px-2.5 text-xs font-medium border border-slate-200 dark:border-[#232B3A] bg-white dark:bg-[#0D1119] hover:border-red-300 dark:hover:border-red-900/60 hover:text-red-600 dark:hover:text-red-400 text-slate-500 dark:text-slate-400 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                              title={`Delete ${tpl.name}`}
+                              aria-label={`Delete ${tpl.name}`}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Delete</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        );
+      })()}
 
       {/* Modal: Saved Template Blueprint Slot Inspector */}
       {inspectingSavedTpl && (

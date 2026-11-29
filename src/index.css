@@ -179,3 +179,87 @@
 #printable-mention-memo li {
   line-height: 1.5;
 }
+
+@keyframes chamberEmblemIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.86) translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes chamberBandUnfurl {
+  0% {
+    opacity: 0;
+    transform: scaleY(0.18) translateY(-4px);
+  }
+  100% {
+    opacity: 1;
+    transform: scaleY(1) translateY(0);
+  }
+}
+
+@keyframes chamberRuleExpand {
+  0% {
+    opacity: 0;
+    transform: scaleX(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+@keyframes chamberFadeUp {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.chamber-intro-emblem {
+  animation: chamberEmblemIn 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.chamber-intro-collar {
+  transform-origin: 32px 16px;
+  animation: chamberEmblemIn 380ms cubic-bezier(0.16, 1, 0.3, 1) 80ms both;
+}
+
+.chamber-intro-band-left,
+.chamber-intro-band-right {
+  transform-origin: 32px 20px;
+  animation: chamberBandUnfurl 480ms cubic-bezier(0.16, 1, 0.3, 1) 180ms both;
+}
+
+.chamber-intro-rule {
+  animation: chamberRuleExpand 420ms cubic-bezier(0.16, 1, 0.3, 1) 260ms both;
+}
+
+.chamber-intro-title {
+  animation: chamberFadeUp 420ms cubic-bezier(0.16, 1, 0.3, 1) 300ms both;
+}
+
+.chamber-intro-subtitle {
+  animation: chamberFadeUp 420ms cubic-bezier(0.16, 1, 0.3, 1) 380ms both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chamber-intro-emblem,
+  .chamber-intro-collar,
+  .chamber-intro-band-left,
+  .chamber-intro-band-right,
+  .chamber-intro-rule,
+  .chamber-intro-title,
+  .chamber-intro-subtitle {
+    animation: none !important;
+  }
+}
+

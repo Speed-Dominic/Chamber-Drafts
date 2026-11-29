@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Lock, Scale } from 'lucide-react';
+import { Lock } from 'lucide-react';
+import { AdvocateBandIcon } from './components/AdvocateBandIcon';
+import { ChamberIntroOverlay } from './components/ChamberIntroOverlay';
 import {
   AuditLogEntry,
   CaseMatter,
@@ -371,68 +373,11 @@ export default function App() {
     }
   };
 
-  if (!vault) {
-    return (
-      <div className="min-h-screen bg-[#0A1628] dark:bg-black text-white flex items-center justify-center p-6">
-        <div className="text-center space-y-2">
-          <Scale className="w-8 h-8 text-[#D4AE5D] mx-auto" />
-          <div className="font-serif-legal text-2xl font-bold tracking-wide">CHAMBER DRAFT</div>
-          <p className="text-xs text-slate-400">Opening Local Chamber Vault...</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (isLocked) {
-    return (
-      <div className="min-h-screen bg-[#0A1628] dark:bg-black flex items-center justify-center p-6">
-        <div className="bg-white dark:bg-[#07090D] border border-slate-200 dark:border-[#1E2533] rounded-xl max-w-md w-full p-8 space-y-5">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-[#0A1628] dark:bg-[#0D1119] border border-transparent dark:border-[#C59B43]/35 flex items-center justify-center">
-              <Lock className="w-5 h-5 text-[#D4AE5D]" />
-            </div>
-            <div>
-              <h1 className="font-serif-legal text-xl font-bold text-[#0A1628] dark:text-slate-100">
-                CHAMBER DRAFT
-              </h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Private Advocate Chamber Vault Locked
-              </p>
-            </div>
-          </div>
-
-          <form onSubmit={handleUnlock} className="space-y-4">
-            <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                Chamber Passcode
-              </label>
-              <input
-                type="password"
-                autoFocus
-                required
-                value={unlockInput}
-                onChange={(e) => setUnlockInput(e.target.value)}
-                placeholder="Enter passcode to unlock local records"
-                className="w-full px-3 py-2.5 text-sm bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-[#232B3A] rounded-lg focus:outline-none focus:border-[#0A1628] dark:focus:border-[#C59B43]"
-              />
-            </div>
-            {unlockError && <p className="text-xs text-red-700 dark:text-red-400">{unlockError}</p>}
-            <button
-              type="submit"
-              className="w-full py-2.5 px-4 bg-[#0A1628] dark:bg-[#C59B43] hover:bg-[#132644] dark:hover:bg-[#D4AE5D] text-white dark:text-black text-sm font-medium rounded-lg transition-colors"
-            >
-              Unlock Chamber
-            </button>
-          </form>
-        </div>
-      </div>
-    );
-  }
-
   const headerMeta = SECTION_TITLES[activeSection];
-  const isCompact = Boolean(vault.settings.uiCompactDensity);
+  const isCompact = Boolean(vault?.settings.uiCompactDensity);
 
   const handleToggleTheme = async () => {
+    if (!vault) return;
     const nextTheme = vault.settings.theme === 'amoled' ? 'light' : 'amoled';
     await handleUpdateSettings({ ...vault.settings, theme: nextTheme });
     await handleLogAudit(
@@ -443,8 +388,61 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col lg:flex-row bg-[#F6F7F9] dark:bg-black text-[#0F172A] dark:text-slate-100 transition-colors">
-      <Sidebar
+    <>
+      <ChamberIntroOverlay vaultReady={Boolean(vault)} />
+
+      {!vault ? (
+        <div className="min-h-screen bg-[#050608] text-white flex items-center justify-center p-6">
+          <div className="text-center space-y-2">
+            <AdvocateBandIcon className="w-12 h-12 mx-auto" />
+            <div className="font-serif-legal text-2xl font-bold tracking-wide">CHAMBER DRAFT</div>
+            <p className="text-xs text-slate-400">Opening Local Chamber Vault...</p>
+          </div>
+        </div>
+      ) : isLocked ? (
+        <div className="min-h-screen bg-[#0A1628] dark:bg-black flex items-center justify-center p-6">
+          <div className="bg-white dark:bg-[#07090D] border border-slate-200 dark:border-[#1E2533] rounded-xl max-w-md w-full p-8 space-y-5">
+            <div className="flex items-center gap-3">
+              <AdvocateBandIcon className="w-10 h-10 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <h1 className="font-serif-legal text-xl font-bold text-[#0A1628] dark:text-slate-100">
+                  CHAMBER DRAFT
+                </h1>
+                <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                  <Lock className="w-3 h-3 shrink-0" />
+                  <span>Private Advocate Chamber Vault Locked</span>
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleUnlock} className="space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Chamber Passcode
+                </label>
+                <input
+                  type="password"
+                  autoFocus
+                  required
+                  value={unlockInput}
+                  onChange={(e) => setUnlockInput(e.target.value)}
+                  placeholder="Enter passcode to unlock local records"
+                  className="w-full px-3 py-2.5 text-sm bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-[#232B3A] rounded-lg focus:outline-none focus:border-[#0A1628] dark:focus:border-[#C59B43]"
+                />
+              </div>
+              {unlockError && <p className="text-xs text-red-700 dark:text-red-400">{unlockError}</p>}
+              <button
+                type="submit"
+                className="w-full py-2.5 px-4 bg-[#0A1628] dark:bg-[#C59B43] hover:bg-[#132644] dark:hover:bg-[#D4AE5D] text-white dark:text-black text-sm font-medium rounded-lg transition-colors"
+              >
+                Unlock Chamber
+              </button>
+            </form>
+          </div>
+        </div>
+      ) : (
+        <div className="min-h-screen flex flex-col lg:flex-row bg-[#F6F7F9] dark:bg-black text-[#0F172A] dark:text-slate-100 transition-colors">
+          <Sidebar
         activeSection={activeSection}
         onSelectSection={setActiveSection}
         isOnline={isOnline}
@@ -609,17 +607,19 @@ export default function App() {
         </main>
       </div>
 
-      {customizeTab && (
-        <CustomizeChamberModal
-          initialTab={customizeTab}
-          settings={vault.settings}
-          aiServerStatus={aiServerStatus}
-          onRefreshAiStatus={refreshAiHealth}
-          onUpdateSettings={handleUpdateSettings}
-          onLogAudit={handleLogAudit}
-          onClose={() => setCustomizeTab(null)}
-        />
+          {customizeTab && (
+            <CustomizeChamberModal
+              initialTab={customizeTab}
+              settings={vault.settings}
+              aiServerStatus={aiServerStatus}
+              onRefreshAiStatus={refreshAiHealth}
+              onUpdateSettings={handleUpdateSettings}
+              onLogAudit={handleLogAudit}
+              onClose={() => setCustomizeTab(null)}
+            />
+          )}
+        </div>
       )}
-    </div>
+    </>
   );
 }

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   BookOpen,
   ClipboardList,
@@ -8,6 +8,7 @@ import {
   FolderOpen,
   LayoutDashboard,
   Lock,
+  Menu,
   Moon,
   Scale,
   ScrollText,
@@ -16,8 +17,10 @@ import {
   Sun,
   Wifi,
   WifiOff,
+  X,
 } from 'lucide-react';
 import { NavSection, SecuritySettings } from '../types/legal';
+import { AdvocateBandIcon } from './AdvocateBandIcon';
 
 interface SidebarProps {
   activeSection: NavSection;
@@ -64,44 +67,78 @@ export const Sidebar: React.FC<SidebarProps> = ({
   counts,
 }) => {
   const isAmoled = settings.theme === 'amoled';
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const handleNavClick = (section: NavSection) => {
+    onSelectSection(section);
+    setMobileMenuOpen(false);
+  };
 
   return (
-    <aside className="w-64 shrink-0 bg-[#0A1628] dark:bg-black text-slate-100 flex flex-col border-r border-[#182B49] dark:border-[#1A202C] min-h-screen select-none transition-colors">
-      {/* Chamber Brand Wordmark */}
-      <div className="px-6 py-6 border-b border-[#182B49] dark:border-[#1A202C]">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-lg bg-[#132644] dark:bg-[#0B0E14] border border-[#C59B43]/50 dark:border-[#C59B43]/40 flex items-center justify-center shrink-0">
-            <Scale className="w-5 h-5 text-[#D4AE5D]" />
-          </div>
+    <>
+      {/* Mobile Compact Header Bar (< lg) */}
+      <div className="lg:hidden bg-[#0A1628] dark:bg-black text-slate-100 px-4 py-3 border-b border-[#182B49] dark:border-[#1A202C] flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <AdvocateBandIcon className="w-8 h-8 shrink-0" />
           <div className="min-w-0">
-            <h1 className="font-serif-legal text-lg font-bold tracking-wide text-white whitespace-nowrap">
+            <div className="font-serif-legal text-base font-bold tracking-wide text-white whitespace-nowrap">
               CHAMBER DRAFT
-            </h1>
-            <p className="text-[11px] text-slate-400 truncate">
+            </div>
+            <div className="text-[11px] text-slate-400 truncate">
               M.P. High Court &amp; District Courts
-            </p>
+            </div>
           </div>
         </div>
+
+        <button
+          type="button"
+          onClick={() => setMobileMenuOpen((v) => !v)}
+          aria-expanded={mobileMenuOpen}
+          aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+          className="p-2 rounded-lg bg-[#132644] dark:bg-[#0D1119] border border-[#243E67] dark:border-[#232B3A] text-slate-200 shrink-0"
+        >
+          {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+        </button>
       </div>
 
-      {/* Primary Navigation */}
-      <nav className="flex-1 px-3 py-5 space-y-1" aria-label="Chamber Navigation">
-        {NAV_ITEMS.map((item) => {
-          const Icon = item.icon;
-          const isActive = activeSection === item.id;
-          let countNum: number | undefined;
-          if (item.id === 'templates') countNum = counts.templates;
-          if (item.id === 'documents') countNum = counts.documents;
-          if (item.id === 'mention_memo' && (counts.mentionMemos ?? 0) > 0) {
-            countNum = counts.mentionMemos;
-          }
+      <aside
+        className={`${
+          mobileMenuOpen ? 'flex' : 'hidden'
+        } lg:flex w-full lg:w-[272px] shrink-0 bg-[#0A1628] dark:bg-black text-slate-100 flex-col border-b lg:border-b-0 lg:border-r border-[#182B49] dark:border-[#1A202C] lg:min-h-screen select-none transition-colors`}
+      >
+        {/* Chamber Brand Wordmark (Desktop) */}
+        <div className="hidden lg:block px-5 py-6 border-b border-[#182B49] dark:border-[#1A202C]">
+          <div className="flex items-center gap-3">
+            <AdvocateBandIcon className="w-9 h-9 shrink-0" />
+            <div className="min-w-0">
+              <h1 className="font-serif-legal text-lg font-bold tracking-wide text-white whitespace-nowrap">
+                CHAMBER DRAFT
+              </h1>
+              <p className="text-[11px] text-slate-400 truncate">
+                M.P. High Court &amp; District Courts
+              </p>
+            </div>
+          </div>
+        </div>
 
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => onSelectSection(item.id)}
-              className={`w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors text-left focus-visible:outline-2 focus-visible:outline-[#C59B43] ${
+        {/* Primary Navigation */}
+        <nav className="flex-1 px-3 py-4 lg:py-5 space-y-1" aria-label="Chamber Navigation">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeSection === item.id;
+            let countNum: number | undefined;
+            if (item.id === 'templates') countNum = counts.templates;
+            if (item.id === 'documents') countNum = counts.documents;
+            if (item.id === 'mention_memo' && (counts.mentionMemos ?? 0) > 0) {
+              countNum = counts.mentionMemos;
+            }
+
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => handleNavClick(item.id)}
+                className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-[13.5px] font-medium transition-colors text-left focus-visible:outline-2 focus-visible:outline-[#C59B43] ${
                 isActive
                   ? 'bg-[#132644] dark:bg-[#0D1119] text-[#E6C885] border border-[#C59B43]/35 dark:border-[#C59B43]/45'
                   : 'text-slate-300 hover:text-white hover:bg-[#102038] dark:hover:bg-[#0B0E14] border border-transparent'
@@ -232,5 +269,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       </div>
     </aside>
+    </>
   );
 };
