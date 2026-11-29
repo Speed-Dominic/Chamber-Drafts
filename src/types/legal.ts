@@ -119,6 +119,8 @@ export interface CaseMatter {
   relevantDates: string;
   includeChronology?: boolean;
   chronologyEvents?: ChronologyEventItem[];
+  briefOfCase?: string;
+  includeBriefOfCase?: boolean;
   facts: string;
   grounds: string;
   interimRelief?: string;
@@ -143,6 +145,7 @@ export interface CaseMatter {
 export interface StructuredDraftContent {
   causeTitle: string;
   synopsisAndDates: string;
+  briefOfCaseSection?: string;
   factsSection: string;
   groundsSection: string;
   interimReliefSection?: string;
@@ -171,7 +174,10 @@ export interface CourtFormattingProfile {
   bodyFontSizePt: number;
   headingFontSizePt: number;
   lineSpacing: number;
+  paragraphBeforePt?: number;
   paragraphAfterPt: number;
+  wordSpacingPt?: number;
+  letterSpacingPt?: number;
   margins: PageMarginsInches;
   includeRunningHeaderFooter: boolean;
 }
@@ -303,6 +309,8 @@ export type TemplateSlotRole =
   | 'elaborate_respondent'
   | 'chronology_heading'
   | 'chronology_row'
+  | 'brief_heading'
+  | 'brief_of_case'
   | 'facts_heading'
   | 'fact_paragraph'
   | 'grounds_heading'
@@ -321,6 +329,73 @@ export type TemplateSlotRole =
 
 export type TemplateNodeLockMode = 'auto' | 'keep_verbatim' | 'delete_if_unused';
 
+export type TemplateSlotCategory = 'constant' | 'changeable' | 'replaceable';
+
+export type TemplateStructuralClass =
+  | 'layout_element'
+  | 'reusable_structure'
+  | 'proceeding_boilerplate'
+  | 'case_variable'
+  | 'optional_section'
+  | 'affidavit_verification';
+
+export type TemplateTablePurpose =
+  | 'cause_title'
+  | 'crime_particulars'
+  | 'chronology'
+  | 'index'
+  | 'list_of_documents'
+  | 'counsel_signoff'
+  | 'generic';
+
+export type TemplateProceedingFamily =
+  | 'writ'
+  | 'regular_bail'
+  | 'anticipatory_bail'
+  | 'criminal_appeal'
+  | 'criminal_revision'
+  | 'mcrc_quashing'
+  | 'interlocutory_application'
+  | 'condonation_of_delay'
+  | 'suspension_of_sentence'
+  | 'civil'
+  | 'mact'
+  | 'family'
+  | 'other';
+
+export interface TemplateProceedingSignalReport {
+  detectedFamily: TemplateProceedingFamily;
+  confidence: 'high' | 'medium' | 'low';
+  matchedKeywords: string[];
+  hasArticle226Boilerplate: boolean;
+  hasBailDeclarations: boolean;
+}
+
+export interface TemplateIndentProfile {
+  leftPt?: number;
+  rightPt?: number;
+  firstLinePt?: number;
+  hangingPt?: number;
+  tabStopsPt?: number[];
+}
+
+export interface TemplateSpacingProfile {
+  lineSpacing?: number;
+  beforePt?: number;
+  afterPt?: number;
+  wordSpacingPt?: number;
+  letterSpacingPt?: number;
+}
+
+export interface TemplateBlockFormatting {
+  align?: 'left' | 'center' | 'right' | 'justify';
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  fontFamily?: string;
+  fontSizePt?: number;
+}
+
 export interface TemplateBlueprintNode {
   nodeId: string;
   xmlPart: string;
@@ -330,15 +405,97 @@ export interface TemplateBlueprintNode {
   styleName?: string;
   isListItem?: boolean;
   numberingPrefix?: string;
+  numberingSeparator?: '\t' | ' ';
   role: TemplateSlotRole;
+  category?: TemplateSlotCategory;
+  structuralClass?: TemplateStructuralClass;
+  tablePurpose?: TemplateTablePurpose;
+  isLeadInIntro?: boolean;
   lockMode: TemplateNodeLockMode;
   detectedTokens?: string[];
+  spacing?: TemplateSpacingProfile;
+  formatting?: TemplateBlockFormatting;
+  indent?: TemplateIndentProfile;
+}
+
+export interface TemplateFormattingDetailProfile {
+  paperSize: CourtPaperSize;
+  orientation: 'portrait' | 'landscape';
+  pageWidthIn: number;
+  pageHeightIn: number;
+  marginsIn: PageMarginsInches;
+  fontFamily: string;
+  fontSizePt: number;
+  lineSpacing?: number;
+  paragraphBeforePt?: number;
+  paragraphAfterPt?: number;
+  letterSpacingPt?: number;
+  hasHeader: boolean;
+  hasFooter: boolean;
+  hasPageNumbering: boolean;
+  hasNumberingXml: boolean;
 }
 
 export interface TemplateBlueprint {
+  schemaVersion?: number;
   archiveFormat: TemplateArchiveFormat;
   inspectedAt: string;
   inspectionSource: 'Deterministic Offline' | 'AI + Structural';
+  defaultSpacing?: TemplateSpacingProfile;
+  defaultTypography?: {
+    fontFamily?: string;
+    fontSizePt?: number;
+    marginsIn?: PageMarginsInches;
+    paperSize?: CourtPaperSize;
+  };
+  formattingProfile?: TemplateFormattingDetailProfile;
+  proceedingSignals?: TemplateProceedingSignalReport;
+  sectionSequence?: string[];
+  headingHierarchy?: Array<{
+    nodeId: string;
+    text: string;
+    level: number;
+    role: TemplateSlotRole;
+  }>;
+  repeatedGroups?: Array<{
+    role: TemplateSlotRole;
+    count: number;
+    prototypeNodeId: string;
+    hasLeadInIntro: boolean;
+    numberingSample?: string;
+    isNativeList: boolean;
+  }>;
+  numberingRules?: {
+    factsStyle?: string;
+    groundsStyle?: string;
+    prayerStyle?: string;
+    usesNativeWordNumbering: boolean;
+  };
+  partyStructure?: {
+    layout: 'table' | 'tabbed_paragraphs' | 'stacked_paragraphs' | 'mixed';
+    hasStandardCauseTitle: boolean;
+    hasElaborateCauseTitle: boolean;
+    petitionerSlotCount: number;
+    respondentSlotCount: number;
+    hasInstitutionalRespondent: boolean;
+  };
+  tablesMeta?: Array<{
+    tableKey: string;
+    purpose: TemplateTablePurpose;
+    rowCount: number;
+    colCount: number;
+    headerCells?: string[];
+    hasBorders?: boolean;
+  }>;
+  optionalSections?: string[];
+  requiredSections?: string[];
+  affidavitStructure?: {
+    present: boolean;
+    hasHeading: boolean;
+    hasDeponentLine: boolean;
+    hasVerification: boolean;
+    paragraphCount: number;
+  };
   nodes: TemplateBlueprintNode[];
   summary: {
     totalNodes: number;
@@ -347,10 +504,13 @@ export interface TemplateBlueprint {
     chronologyRowsCount: number;
     annexureRowsCount: number;
     hasTokens: boolean;
+    constantCount?: number;
+    changeableCount?: number;
+    replaceableCount?: number;
   };
 }
 
-export type CloneOperationAction = 'keep' | 'replace' | 'clone_repeat' | 'delete';
+export type CloneOperationAction = 'keep' | 'replace' | 'clone_repeat' | 'delete' | 'insert_before';
 
 export interface CloneEditOperation {
   id: string;
@@ -361,10 +521,30 @@ export interface CloneEditOperation {
   action: CloneOperationAction;
   originalText: string;
   newText?: string;
+  insertHeadingText?: string;
+  styleReferenceNodeId?: string;
   repeatedItems?: string[];
   repeatedRows?: string[][];
   surplusNodeIdsToDelete?: string[];
   numberingMode?: 'keep_native_list' | 'manual_number' | 'manual_alpha' | 'none';
+}
+
+export interface AIFitChangeItem {
+  section: 'brief' | 'facts' | 'grounds' | 'interim' | 'prayer' | 'parties' | 'other';
+  label: string;
+  beforeText: string;
+  afterText: string;
+  warnings: string[];
+}
+
+export interface AIFitComparisonReport {
+  generatedAt: string;
+  mode: 'ai_fit' | 'ai_selective_plan';
+  changedCount: number;
+  preservedRedactionTokens: string[];
+  missingRedactionTokens: string[];
+  materialWarnings: string[];
+  diffs: AIFitChangeItem[];
 }
 
 export interface TemplateClonePlan {
@@ -374,7 +554,25 @@ export interface TemplateClonePlan {
   matterId: string;
   generatedAt: string;
   fittedWithAI: boolean;
+  aiComparison?: AIFitComparisonReport;
   operations: CloneEditOperation[];
+}
+
+export interface ValidationCheckResult {
+  id: string;
+  number: number;
+  label: string;
+  status: 'pass' | 'warning' | 'fail';
+  blocking: boolean;
+  detail: string;
+}
+
+export interface PreExportValidationReport {
+  checkedAt: string;
+  passed: boolean;
+  blockingErrors: ValidationCheckResult[];
+  warnings: ValidationCheckResult[];
+  checks: ValidationCheckResult[];
 }
 
 export interface TemplateFormattingMetadata {
@@ -383,6 +581,7 @@ export interface TemplateFormattingMetadata {
   primaryFont: string;
   fontSize: string;
   lineSpacing: string;
+  defaultSpacing?: TemplateSpacingProfile;
   detectedPlaceholders: string[];
   paragraphCount: number;
 }
@@ -390,8 +589,10 @@ export interface TemplateFormattingMetadata {
 export interface MasterTemplate {
   id: string;
   name: string;
+  proceedingCategoryId?: string;
   proceedingTypeId: string;
   proceedingName: string;
+  compatibleProceedingIds?: string[];
   court: string;
   language: DraftLanguage;
   statutoryRegime: StatutoryRegime;
@@ -407,7 +608,9 @@ export interface MasterTemplate {
   formattingMeta: TemplateFormattingMetadata;
   blueprint?: TemplateBlueprint;
   isApprovedMaster: boolean;
+  version?: number;
   uploadedAt: string;
+  updatedAt?: string;
 }
 
 export interface GeneratedDocument {
@@ -476,6 +679,7 @@ export interface RedactionReport {
     respondentDetails: string;
     policeStationCrimeNo: string;
     relevantDates: string;
+    briefOfCase?: string;
     facts: string;
     grounds: string;
     prayer: string;

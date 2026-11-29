@@ -493,6 +493,7 @@ export function buildMemoOfPetitionHtml(
   matter: CaseMatter,
   settings: SecuritySettings,
   aiSections?: {
+    briefOfCaseSection?: string;
     factsSection?: string;
     groundsSection?: string;
     interimReliefSection?: string;
@@ -513,6 +514,19 @@ export function buildMemoOfPetitionHtml(
       ? matter.statutoryProvisions.trim().toUpperCase()
       : '[STATUTORY PROVISION REQUIRED]'
   }`;
+
+  const briefRaw = matter.includeBriefOfCase
+    ? (aiSections?.briefOfCaseSection ?? matter.briefOfCase ?? '').trim()
+    : '';
+  const briefParas = briefRaw
+    ? briefRaw.split('\n').map((l) => l.trim()).filter(Boolean)
+    : [];
+  const briefBlock =
+    briefParas.length > 0
+      ? `<p style="text-align: left; margin-top: 8pt;"><b><u>BRIEF OF THE CASE:</u></b></p>${briefParas
+          .map((p) => `<p style="text-align: justify; text-indent: 24pt;">${escapeHtml(p)}</p>`)
+          .join('')}`
+      : '';
 
   const factsRaw = (aiSections?.factsSection ?? matter.facts).trim();
   const groundsRaw = (aiSections?.groundsSection ?? matter.grounds).trim();
@@ -583,6 +597,7 @@ ${elaborateCause}
 <p style="text-align: center; margin: 8pt 0 4pt 0;"><b><u>${escapeHtml(petitionTitle)}</u></b></p>
 ${crimeBlock}
 <p style="text-align: justify;">MOST RESPECTFULLY SHOWETH:</p>
+${briefBlock}
 <p style="text-align: left; margin-top: 8pt;"><b><u>BRIEF FACTS OF THE CASE:</u></b></p>
 ${factsHtml}
 <p style="text-align: left; margin-top: 10pt;"><b><u>GROUNDS:</u></b></p>
@@ -611,6 +626,7 @@ export function buildPendingApplicationHtml(
   matter: CaseMatter,
   settings: SecuritySettings,
   aiSections?: {
+    briefOfCaseSection?: string;
     factsSection?: string;
     groundsSection?: string;
     interimReliefSection?: string;
@@ -637,6 +653,19 @@ export function buildPendingApplicationHtml(
   const appProvision = cfg?.applicationProvision?.trim()
     ? `(${cfg.applicationProvision.trim().toUpperCase()})`
     : '';
+
+  const briefRaw = matter.includeBriefOfCase
+    ? (aiSections?.briefOfCaseSection ?? matter.briefOfCase ?? '').trim()
+    : '';
+  const briefParas = briefRaw
+    ? briefRaw.split('\n').map((l) => l.trim()).filter(Boolean)
+    : [];
+  const briefBlock =
+    briefParas.length > 0
+      ? `<p style="text-align: left; margin-top: 8pt;"><b><u>BRIEF OF THE CASE:</u></b></p>${briefParas
+          .map((p) => `<p style="text-align: justify; text-indent: 24pt;">${escapeHtml(p)}</p>`)
+          .join('')}`
+      : '';
 
   const factsRaw = (aiSections?.factsSection ?? matter.facts).trim();
   const groundsRaw = (aiSections?.groundsSection ?? matter.grounds).trim();
@@ -692,6 +721,7 @@ ${
     : '<p style="margin-bottom: 6pt;"></p>'
 }
 <p style="text-align: justify;">MOST RESPECTFULLY SHOWETH:</p>
+${briefBlock}
 ${factsHtml}
 ${groundsHtml}
 <p style="text-align: left; margin-top: 10pt;"><b><u>PRAYER:</u></b></p>

@@ -6,12 +6,16 @@ import {
   AlignRight,
   Bold,
   CheckCircle2,
+  Copy,
   Download,
+  Edit3,
+  Eye,
   FileCode2,
   Italic,
   List,
   ListOrdered,
   Plus,
+  RefreshCw,
   Save,
   Table2,
   Trash2,
@@ -30,6 +34,7 @@ import {
   TemplateFormattingMetadata,
   TemplateNodeLockMode,
   TemplatePart,
+  TemplateSlotCategory,
   TemplateSlotRole,
 } from '../types/legal';
 import { MADHYA_PRADESH_COURTS } from '../data/seedData';
@@ -44,7 +49,13 @@ import {
   TEMPLATE_FIELD_TOKENS,
   triggerDownloadBytes,
 } from '../services/documentEngine';
-import { inspectTemplateArchiveOnServer } from '../services/templateCloneClient';
+import {
+  CURRENT_BLUEPRINT_VERSION,
+  inferSlotCategory,
+  inspectTemplateArchiveOnServer,
+  renderClonedArchivePreviewHtml,
+} from '../services/templateCloneClient';
+import { WordFormatStudio } from './WordFormatStudio';
 
 interface TemplateLibraryViewProps {
   templates: MasterTemplate[];
@@ -77,7 +88,8 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const editorRef = useRef<HTMLDivElement | null>(null);
 
-  const [activeTab, setActiveTab] = useState<'builder' | 'upload' | 'saved'>('builder');
+  const [activeTab, setActiveTab] = useState<'builder' | 'upload' | 'word_studio' | 'saved'>('builder');
+  const [wordStudioTemplateId, setWordStudioTemplateId] = useState<string | null>(null);
   const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null);
 
   // Template Metadata
@@ -111,6 +123,21 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   const [isInspectingUpload, setIsInspectingUpload] = useState(false);
   const [inspectingSavedTpl, setInspectingSavedTpl] = useState<MasterTemplate | null>(null);
+
+  // Multi-Template CRUD helpers (Preview, Rename/Recategorize, Replace Archive)
+  const replaceArchiveInputRef = useRef<HTMLInputElement | null>(null);
+  const replacingTargetTplRef = useRef<MasterTemplate | null>(null);
+  const [renamingTpl, setRenamingTpl] = useState<MasterTemplate | null>(null);
+  const [renameName, setRenameName] = useState('');
+  const [renameProcId, setRenameProcId] = useState('');
+  const [renameCompatIds, setRenameCompatIds] = useState<string[]>([]);
+  const [renameCourt, setRenameCourt] = useState(MADHYA_PRADESH_COURTS[0]);
+  const [renameLanguage, setRenameLanguage] = useState<DraftLanguage>('English');
+  const [previewModalTpl, setPreviewModalTpl] = useState<{
+    name: string;
+    subtitle: string;
+    html: string;
+  } | null>(null);
 
   const activePart = parts.find((p) => p.id === activePartId) || parts[0];
 
@@ -252,6 +279,9 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
     setParts(currentHtmlSynced);
 
     const proc = allProceedings.find((p) => p.id === proceedingTypeId);
+    const procCategory = proceedings.find((c) => c.items.some((i) => i.id === proceedingTypeId));
+    const existingTpl = editingTemplateId ? templates.find((t) => t.id === editingTemplateId) : undefined;
+    const nowIso = new Date().toISOString();
     const combinedPlain = currentHtmlSynced
       .map((p) => `${p.title}\n${htmlToPlainText(p.htmlContent)}`)
       .join('\n\n');
@@ -261,8 +291,12 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
     const newTemplate: MasterTemplate = {
       id: editingTemplateId || `tpl-${Date.now()}`,
       name: tplName,
+      proceedingCategoryId: procCategory?.id,
       proceedingTypeId,
       proceedingName: proc?.name || 'Custom Proceeding',
+      compatibleProceedingIds: existingTpl?.compatibleProceedingIds?.length
+        ? Array.from(new Set([proceedingTypeId, ...existingTpl.compatibleProceedingIds]))
+        : [proceedingTypeId],
       court,
       language,
       statutoryRegime,
@@ -286,7 +320,9 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
         paragraphCount: currentHtmlSynced.length,
       },
       isApprovedMaster,
-      uploadedAt: new Date().toISOString(),
+      version: existingTpl ? (existingTpl.version || 1) + 1 : 1,
+      uploadedAt: existingTpl?.uploadedAt || nowIso,
+      updatedAt: nowIso,
     };
 
     await onSaveTemplate(newTemplate);
@@ -391,13 +427,21 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
 
   const handleUpdateUploadBlueprintNode = (
     nodeId: string,
-    patch: Partial<{ role: TemplateSlotRole; lockMode: TemplateNodeLockMode }>
+    patch: Partial<{
+      role: TemplateSlotRole;
+      lockMode: TemplateNodeLockMode;
+      category: TemplateSlotCategory;
+    }>
   ) => {
     setUploadedFileMeta((prev) => {
       if (!prev?.blueprint) return prev;
-      const nextNodes = prev.blueprint.nodes.map((n) =>
-        n.nodeId === nodeId ? { ...n, ...patch } : n
-      );
+      const nextNodes = prev.blueprint.nodes.map((n) => {
+        if (n.nodeId !== nodeId) return n;
+        const nextRole = patch.role ?? n.role;
+        const nextLock = patch.lockMode ?? n.lockMode;
+        const nextCategory = patch.category ?? inferSlotCategory(nextRole, nextLock);
+        return { ...n, ...patch, category: nextCategory };
+      });
       return {
         ...prev,
         blueprint: {
@@ -410,15 +454,27 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
             chronologyRowsCount: nextNodes.filter((n) => n.role === 'chronology_row').length,
             annexureRowsCount: nextNodes.filter((n) => n.role === 'annexure_row').length,
             hasTokens: nextNodes.some((n) => (n.detectedTokens?.length || 0) > 0),
+            constantCount: nextNodes.filter((n) => n.category === 'constant').length,
+            changeableCount: nextNodes.filter((n) => n.category === 'changeable').length,
+            replaceableCount: nextNodes.filter((n) => n.category === 'replaceable').length,
           },
         },
       };
     });
   };
 
+  const handleOpenInWordStudio = (templateId: string) => {
+    setWordStudioTemplateId(templateId);
+    setActiveTab('word_studio');
+  };
+
   const handleOpenSavedBlueprintInspector = async (tpl: MasterTemplate) => {
     if (!tpl.docxBinaryBase64) return;
-    if (tpl.blueprint && tpl.blueprint.nodes.length > 0) {
+    if (
+      tpl.blueprint &&
+      tpl.blueprint.nodes.length > 0 &&
+      (tpl.blueprint.schemaVersion || 1) >= CURRENT_BLUEPRINT_VERSION
+    ) {
       setInspectingSavedTpl(tpl);
       return;
     }
@@ -450,6 +506,36 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
     setInspectingSavedTpl(null);
   };
 
+  const derivePageSetupFromBlueprint = (
+    bp?: TemplateBlueprint,
+    fallback: CourtFormattingProfile = pageSetup
+  ): CourtFormattingProfile => {
+    const fp = bp?.formattingProfile;
+    if (!fp) return fallback;
+    const allowedFonts: CourtFontFamily[] = [
+      'Times New Roman',
+      'Liberation Serif',
+      'Georgia',
+      'Arial',
+      'Mangal',
+    ];
+    const matchedFont = allowedFonts.find((f) =>
+      fp.fontFamily.toLowerCase().includes(f.toLowerCase())
+    );
+    return {
+      paperSize: fp.paperSize || fallback.paperSize,
+      fontFamily: matchedFont || fallback.fontFamily,
+      bodyFontSizePt: fp.fontSizePt || fallback.bodyFontSizePt,
+      headingFontSizePt: Math.max(fp.fontSizePt || fallback.bodyFontSizePt, fallback.headingFontSizePt),
+      lineSpacing: fp.lineSpacing || fallback.lineSpacing,
+      paragraphBeforePt: fp.paragraphBeforePt ?? fallback.paragraphBeforePt,
+      paragraphAfterPt: fp.paragraphAfterPt ?? fallback.paragraphAfterPt,
+      letterSpacingPt: fp.letterSpacingPt ?? fallback.letterSpacingPt,
+      margins: fp.marginsIn || fallback.margins,
+      includeRunningHeaderFooter: fp.hasHeader || fp.hasFooter || fp.hasPageNumbering,
+    };
+  };
+
   const handleSaveUploadedTemplate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!uploadedFileMeta) {
@@ -457,17 +543,22 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
       return;
     }
     const proc = allProceedings.find((p) => p.id === proceedingTypeId);
+    const procCategory = proceedings.find((c) => c.items.some((i) => i.id === proceedingTypeId));
+    const nowIso = new Date().toISOString();
     const isOdt = uploadedFileMeta.fileName.toLowerCase().endsWith('.odt');
+    const extractedPageSetup = derivePageSetupFromBlueprint(uploadedFileMeta.blueprint, pageSetup);
     const newTemplate: MasterTemplate = {
       id: `tpl-${Date.now()}`,
       name: name.trim() || uploadedFileMeta.fileName,
+      proceedingCategoryId: procCategory?.id,
       proceedingTypeId,
       proceedingName: proc?.name || 'Custom Proceeding',
+      compatibleProceedingIds: [proceedingTypeId],
       court,
       language,
       statutoryRegime,
       builderMode: 'uploaded-file',
-      pageSetup,
+      pageSetup: extractedPageSetup,
       parts: createBlankMultiPartStructure(),
       documentStructure: `Exact ${isOdt ? 'ODT' : 'DOCX'} Archive Clone (${uploadedFileMeta.blueprint?.summary.totalNodes || uploadedFileMeta.formattingMeta.paragraphCount} nodes)`,
       formattingInstructions: `${uploadedFileMeta.formattingMeta.margins} · ${uploadedFileMeta.formattingMeta.primaryFont}`,
@@ -478,7 +569,9 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
       formattingMeta: uploadedFileMeta.formattingMeta,
       blueprint: uploadedFileMeta.blueprint,
       isApprovedMaster,
-      uploadedAt: new Date().toISOString(),
+      version: 1,
+      uploadedAt: nowIso,
+      updatedAt: nowIso,
     };
     await onSaveTemplate(newTemplate);
     await onLogAudit('Uploaded Clone-Ready Master Template', 'Template', newTemplate.fileName);
@@ -488,26 +581,155 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
     setActiveTab('saved');
   };
 
+  const handleTriggerReplaceArchive = (tpl: MasterTemplate) => {
+    replacingTargetTplRef.current = tpl;
+    if (replaceArchiveInputRef.current) {
+      replaceArchiveInputRef.current.value = '';
+      replaceArchiveInputRef.current.click();
+    }
+  };
+
+  const handleReplaceArchiveFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    const targetTpl = replacingTargetTplRef.current;
+    replacingTargetTplRef.current = null;
+    if (!file || !targetTpl) return;
+    const lowerName = file.name.toLowerCase();
+    if (!lowerName.endsWith('.docx') && !lowerName.endsWith('.odt')) return;
+
+    try {
+      const buffer = await file.arrayBuffer();
+      const base64 = arrayBufferToBase64(buffer);
+      const inspected = await inspectDocxTemplate(buffer, file.name);
+      let blueprint: TemplateBlueprint | undefined = targetTpl.blueprint;
+      let extractedText = inspected.extractedText;
+      try {
+        const serverRes = await inspectTemplateArchiveOnServer(base64, file.name, true);
+        blueprint = serverRes.blueprint;
+        if (serverRes.extractedText) extractedText = serverRes.extractedText;
+      } catch {
+        // Offline fallback
+      }
+      const nowIso = new Date().toISOString();
+      const updated: MasterTemplate = {
+        ...targetTpl,
+        builderMode: 'uploaded-file',
+        fileName: file.name,
+        fileSizeBytes: file.size,
+        docxBinaryBase64: base64,
+        extractedPreviewText: extractedText,
+        formattingMeta: inspected.formattingMeta,
+        pageSetup: derivePageSetupFromBlueprint(blueprint, targetTpl.pageSetup),
+        blueprint,
+        documentStructure: `Exact ${lowerName.endsWith('.odt') ? 'ODT' : 'DOCX'} Archive Clone (${blueprint?.summary.totalNodes || inspected.formattingMeta.paragraphCount} nodes)`,
+        version: (targetTpl.version || 1) + 1,
+        updatedAt: nowIso,
+      };
+      await onSaveTemplate(updated);
+      await onLogAudit('Replaced Master Template Archive', 'Template', `${updated.name} -> v${updated.version} (${file.name})`);
+    } catch {
+      // Keep existing template intact on error
+    }
+  };
+
+  const handleOpenRenameModal = (tpl: MasterTemplate) => {
+    setRenamingTpl(tpl);
+    setRenameName(tpl.name);
+    setRenameProcId(tpl.proceedingTypeId);
+    setRenameCompatIds(
+      tpl.compatibleProceedingIds && tpl.compatibleProceedingIds.length > 0
+        ? tpl.compatibleProceedingIds
+        : [tpl.proceedingTypeId]
+    );
+    setRenameCourt(tpl.court);
+    setRenameLanguage(tpl.language);
+  };
+
+  const handleSaveRenameModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!renamingTpl) return;
+    const proc = allProceedings.find((p) => p.id === renameProcId);
+    const procCategory = proceedings.find((c) => c.items.some((i) => i.id === renameProcId));
+    const nowIso = new Date().toISOString();
+    const updated: MasterTemplate = {
+      ...renamingTpl,
+      name: renameName.trim() || renamingTpl.name,
+      proceedingCategoryId: procCategory?.id || renamingTpl.proceedingCategoryId,
+      proceedingTypeId: renameProcId,
+      proceedingName: proc?.name || renamingTpl.proceedingName,
+      compatibleProceedingIds: Array.from(new Set([renameProcId, ...renameCompatIds])),
+      court: renameCourt,
+      language: renameLanguage,
+      version: (renamingTpl.version || 1) + 1,
+      updatedAt: nowIso,
+    };
+    await onSaveTemplate(updated);
+    await onLogAudit('Renamed / Recategorized Master Template', 'Template', `${updated.name} (${updated.proceedingName})`);
+    setRenamingTpl(null);
+  };
+
+  const handleDuplicateTemplate = async (tpl: MasterTemplate) => {
+    const nowIso = new Date().toISOString();
+    const copy: MasterTemplate = {
+      ...tpl,
+      id: `tpl-${Date.now()}`,
+      name: `${tpl.name} (Copy)`,
+      version: 1,
+      uploadedAt: nowIso,
+      updatedAt: nowIso,
+    };
+    await onSaveTemplate(copy);
+    await onLogAudit('Duplicated Master Template', 'Template', copy.name);
+  };
+
+  const handlePreviewTemplate = async (tpl: MasterTemplate) => {
+    if (tpl.docxBinaryBase64) {
+      try {
+        const html = await renderClonedArchivePreviewHtml(
+          base64ToUint8Array(tpl.docxBinaryBase64),
+          tpl.fileName
+        );
+        setPreviewModalTpl({
+          name: tpl.name,
+          subtitle: `${tpl.proceedingName} · ${tpl.fileName} · v${tpl.version || 1}`,
+          html,
+        });
+        return;
+      } catch {
+        // Fallback to plain preview below
+      }
+    }
+    const fallbackHtml =
+      tpl.parts && tpl.parts.length > 0 && tpl.builderMode === 'libreoffice-parts'
+        ? tpl.parts.map((p) => `<h4>${p.title}</h4>${p.htmlContent}`).join('<hr/>')
+        : `<pre style="white-space:pre-wrap;font-family:inherit;">${tpl.extractedPreviewText || 'No preview available.'}</pre>`;
+    setPreviewModalTpl({
+      name: tpl.name,
+      subtitle: `${tpl.proceedingName} · ${tpl.court} · v${tpl.version || 1}`,
+      html: fallbackHtml,
+    });
+  };
+
   return (
     <div className="space-y-5">
       {/* Top Mode Navigation */}
       <div className="bg-white border border-slate-200 rounded-lg px-5 py-3.5 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md">
+        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-md">
           <button
             type="button"
             onClick={() => setActiveTab('builder')}
-            className={`px-3.5 py-1.5 text-xs font-medium rounded transition-colors ${
+            className={`px-3.5 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
               activeTab === 'builder'
                 ? 'bg-white text-[#0A1628] shadow-sm'
                 : 'text-slate-600 hover:text-[#0A1628]'
             }`}
           >
-            LibreOffice-Style Template Builder
+            LibreOffice-Style Builder
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('upload')}
-            className={`px-3.5 py-1.5 text-xs font-medium rounded transition-colors ${
+            className={`px-3.5 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
               activeTab === 'upload'
                 ? 'bg-white text-[#0A1628] shadow-sm'
                 : 'text-slate-600 hover:text-[#0A1628]'
@@ -517,8 +739,19 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
           </button>
           <button
             type="button"
+            onClick={() => setActiveTab('word_studio')}
+            className={`px-3.5 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
+              activeTab === 'word_studio'
+                ? 'bg-white text-[#0A1628] shadow-sm'
+                : 'text-slate-600 hover:text-[#0A1628]'
+            }`}
+          >
+            Word Format Studio
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveTab('saved')}
-            className={`px-3.5 py-1.5 text-xs font-medium rounded transition-colors ${
+            className={`px-3.5 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
               activeTab === 'saved'
                 ? 'bg-white text-[#0A1628] shadow-sm'
                 : 'text-slate-600 hover:text-[#0A1628]'
@@ -531,7 +764,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
         <button
           type="button"
           onClick={handleStartBlankBuilder}
-          className="px-3 py-1.5 text-xs font-medium border border-slate-300 rounded-md text-slate-700 hover:bg-slate-50 flex items-center gap-1.5"
+          className="px-3 py-1.5 text-xs font-medium border border-slate-300 rounded-md text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 whitespace-nowrap shrink-0"
         >
           <Plus className="w-3.5 h-3.5" />
           New Blank Multi-Part Format
@@ -1189,10 +1422,9 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                   </div>
                   <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono-tabular text-slate-600">
                     <span>Blocks: {uploadedFileMeta.blueprint.summary.totalNodes}</span>
-                    <span>Facts: {uploadedFileMeta.blueprint.summary.factsCount}</span>
-                    <span>Grounds: {uploadedFileMeta.blueprint.summary.groundsCount}</span>
-                    <span>Chronology: {uploadedFileMeta.blueprint.summary.chronologyRowsCount}</span>
-                    <span>Annexures: {uploadedFileMeta.blueprint.summary.annexureRowsCount}</span>
+                    <span>1. Constant: {uploadedFileMeta.blueprint.summary.constantCount ?? 0}</span>
+                    <span>2. Changeable: {uploadedFileMeta.blueprint.summary.changeableCount ?? 0}</span>
+                    <span>3. Replaceable: {uploadedFileMeta.blueprint.summary.replaceableCount ?? 0}</span>
                   </div>
                 </div>
                 <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
@@ -1232,6 +1464,8 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                           <option value="elaborate_respondent">Elaborate Respondent</option>
                           <option value="chronology_heading">Chronology Heading</option>
                           <option value="chronology_row">Chronology Row</option>
+                          <option value="brief_heading">Brief of Case Heading</option>
+                          <option value="brief_of_case">Brief of the Case</option>
                           <option value="facts_heading">Facts Heading</option>
                           <option value="fact_paragraph">Fact Paragraph</option>
                           <option value="grounds_heading">Grounds Heading</option>
@@ -1279,6 +1513,17 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
         </section>
       )}
 
+      {/* TAB 2B: INTERACTIVE MS-WORD FORMAT STUDIO */}
+      {activeTab === 'word_studio' && (
+        <WordFormatStudio
+          templates={templates}
+          proceedings={proceedings}
+          initialTemplateId={wordStudioTemplateId}
+          onSaveTemplate={onSaveTemplate}
+          onLogAudit={onLogAudit}
+        />
+      )}
+
       {/* TAB 3: SAVED FORMATS */}
       {activeTab === 'saved' && (
         <section className="bg-white border border-slate-200 rounded-lg divide-y divide-slate-100">
@@ -1294,6 +1539,14 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
               + Create Format in Builder
             </button>
           </div>
+
+          <input
+            ref={replaceArchiveInputRef}
+            type="file"
+            accept=".docx,.odt"
+            onChange={handleReplaceArchiveFileSelected}
+            className="hidden"
+          />
 
           {templates.length === 0 ? (
             <div className="p-8 text-center space-y-3">
@@ -1316,39 +1569,83 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
             templates.map((tpl) => {
               const isBinaryArchive = Boolean(tpl.docxBinaryBase64);
               const isOdt = tpl.fileName.toLowerCase().endsWith('.odt');
+              const fp = tpl.blueprint?.formattingProfile;
+              const sig = tpl.blueprint?.proceedingSignals;
+              const modifiedStr = new Date(tpl.updatedAt || tpl.uploadedAt).toLocaleDateString('en-IN');
               return (
                 <div
                   key={tpl.id}
-                  className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  className="px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
                 >
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
                       <span className="text-sm font-semibold text-[#0A1628]">{tpl.name}</span>
+                      <span className="text-[11px] font-mono-tabular text-slate-500">
+                        v{tpl.version || 1} · Updated {modifiedStr}
+                      </span>
                       {isBinaryArchive && (
-                        <span className="text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800">
-                          {isOdt ? 'ODT Clone-Ready' : 'DOCX Clone-Ready'}
+                        <span className="text-[11px] font-medium text-emerald-800">
+                          · {isOdt ? 'ODT Clone-Ready' : 'DOCX Clone-Ready'}
                         </span>
                       )}
                     </div>
                     <div className="text-xs text-slate-600 mt-1">
                       {tpl.proceedingName} · {tpl.court} · {tpl.language}
+                      {sig && sig.detectedFamily !== 'other'
+                        ? ` · Blueprint Signal: ${sig.detectedFamily} (${sig.confidence})`
+                        : ''}
                     </div>
                     <div className="text-[11px] text-slate-500 mt-0.5 font-mono-tabular">
                       {tpl.documentStructure} · {tpl.formattingMeta.margins} · {tpl.formattingMeta.primaryFont}{' '}
                       {tpl.formattingMeta.fontSize}
+                      {fp
+                        ? ` · ${fp.paperSize} ${fp.orientation}${fp.hasHeader ? ' · Hdr' : ''}${fp.hasFooter ? ' · Ftr' : ''}${fp.hasPageNumbering ? ' · PgNo' : ''}`
+                        : ''}
                       {tpl.blueprint
-                        ? ` · Slots: ${tpl.blueprint.summary.factsCount}F / ${tpl.blueprint.summary.groundsCount}G / ${tpl.blueprint.summary.annexureRowsCount}A`
+                        ? ` · 1.Const:${tpl.blueprint.summary.constantCount ?? '—'} · 2.Change:${tpl.blueprint.summary.changeableCount ?? '—'} · 3.Replace:${tpl.blueprint.summary.replaceableCount ?? '—'}`
                         : ''}
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handlePreviewTemplate(tpl)}
+                      className="px-2.5 py-1.5 text-xs font-medium border border-slate-300 bg-white hover:bg-slate-50 text-[#0A1628] rounded flex items-center gap-1 whitespace-nowrap shrink-0"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      Preview
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenRenameModal(tpl)}
+                      className="px-2.5 py-1.5 text-xs font-medium border border-slate-300 bg-white hover:bg-slate-50 text-[#0A1628] rounded flex items-center gap-1 whitespace-nowrap shrink-0"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      Rename / Category
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleTriggerReplaceArchive(tpl)}
+                      className="px-2.5 py-1.5 text-xs font-medium border border-slate-300 bg-white hover:bg-slate-50 text-[#0A1628] rounded flex items-center gap-1 whitespace-nowrap shrink-0"
+                      title="Upload a new .docx/.odt file for this template (increments version)"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      Replace File
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenInWordStudio(tpl.id)}
+                      className="px-3 py-1.5 text-xs font-medium bg-[#0A1628] text-white rounded whitespace-nowrap shrink-0"
+                    >
+                      Edit as Word Format
+                    </button>
                     {isBinaryArchive ? (
                       <button
                         type="button"
                         onClick={() => handleOpenSavedBlueprintInspector(tpl)}
-                        className="px-3 py-1.5 text-xs font-medium bg-[#0A1628] text-white rounded"
+                        className="px-2.5 py-1.5 text-xs font-medium border border-slate-300 bg-white hover:bg-slate-50 text-[#0A1628] rounded whitespace-nowrap shrink-0"
                       >
                         Inspect / Tag Slots
                       </button>
@@ -1356,11 +1653,19 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                       <button
                         type="button"
                         onClick={() => handleLoadTemplateIntoBuilder(tpl)}
-                        className="px-3 py-1.5 text-xs font-medium bg-[#0A1628] text-white rounded"
+                        className="px-2.5 py-1.5 text-xs font-medium border border-slate-300 bg-white hover:bg-slate-50 text-[#0A1628] rounded whitespace-nowrap shrink-0"
                       >
                         Edit in Builder
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => handleDuplicateTemplate(tpl)}
+                      className="p-1.5 text-slate-500 hover:text-[#0A1628]"
+                      title="Duplicate Template"
+                    >
+                      <Copy className="w-4 h-4" />
+                    </button>
                     {tpl.docxBinaryBase64 && (
                       <button
                         type="button"
@@ -1373,7 +1678,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                               : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
                           )
                         }
-                        className="px-2.5 py-1.5 text-xs border border-slate-300 rounded font-mono-tabular"
+                        className="px-2 py-1.5 text-xs border border-slate-300 rounded font-mono-tabular"
                       >
                         {isOdt ? '.odt' : '.docx'}
                       </button>
@@ -1425,8 +1730,15 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                     <span className="font-mono-tabular text-[11px] text-slate-400">
                       #{idx + 1}
                     </span>
-                    <span className="text-[10px] uppercase font-mono-tabular px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded">
+                    <span className="text-[11px] text-slate-500 uppercase">
                       {node.kind === 'table_row' ? 'Row' : node.isListItem ? 'List' : 'Para'}
+                    </span>
+                    <span className="text-[11px] font-medium text-[#0A1628] whitespace-nowrap shrink-0">
+                      · {(node.category || inferSlotCategory(node.role, node.lockMode)) === 'constant'
+                        ? '1. Constant'
+                        : (node.category || inferSlotCategory(node.role, node.lockMode)) === 'changeable'
+                          ? '2. Changeable'
+                          : '3. Replaceable'}
                     </span>
                     <span className="text-slate-800 truncate">{node.text}</span>
                   </div>
@@ -1438,7 +1750,9 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                         setInspectingSavedTpl((prev) => {
                           if (!prev?.blueprint) return prev;
                           const nextNodes = prev.blueprint.nodes.map((n) =>
-                            n.nodeId === node.nodeId ? { ...n, role } : n
+                            n.nodeId === node.nodeId
+                              ? { ...n, role, category: inferSlotCategory(role, n.lockMode) }
+                              : n
                           );
                           return {
                             ...prev,
@@ -1452,6 +1766,9 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                                 chronologyRowsCount: nextNodes.filter((n) => n.role === 'chronology_row').length,
                                 annexureRowsCount: nextNodes.filter((n) => n.role === 'annexure_row').length,
                                 hasTokens: nextNodes.some((n) => (n.detectedTokens?.length || 0) > 0),
+                                constantCount: nextNodes.filter((n) => (n.category || inferSlotCategory(n.role, n.lockMode)) === 'constant').length,
+                                changeableCount: nextNodes.filter((n) => (n.category || inferSlotCategory(n.role, n.lockMode)) === 'changeable').length,
+                                replaceableCount: nextNodes.filter((n) => (n.category || inferSlotCategory(n.role, n.lockMode)) === 'replaceable').length,
                               },
                             },
                           };
@@ -1469,6 +1786,8 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                       <option value="elaborate_respondent">Elaborate Respondent</option>
                       <option value="chronology_heading">Chronology Heading</option>
                       <option value="chronology_row">Chronology Row</option>
+                      <option value="brief_heading">Brief of Case Heading</option>
+                      <option value="brief_of_case">Brief of the Case</option>
                       <option value="facts_heading">Facts Heading</option>
                       <option value="fact_paragraph">Fact Paragraph</option>
                       <option value="grounds_heading">Grounds Heading</option>
@@ -1492,11 +1811,22 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                         setInspectingSavedTpl((prev) => {
                           if (!prev?.blueprint) return prev;
                           const nextNodes = prev.blueprint.nodes.map((n) =>
-                            n.nodeId === node.nodeId ? { ...n, lockMode } : n
+                            n.nodeId === node.nodeId
+                              ? { ...n, lockMode, category: inferSlotCategory(n.role, lockMode) }
+                              : n
                           );
                           return {
                             ...prev,
-                            blueprint: { ...prev.blueprint, nodes: nextNodes },
+                            blueprint: {
+                              ...prev.blueprint,
+                              nodes: nextNodes,
+                              summary: {
+                                ...prev.blueprint.summary,
+                                constantCount: nextNodes.filter((n) => (n.category || inferSlotCategory(n.role, n.lockMode)) === 'constant').length,
+                                changeableCount: nextNodes.filter((n) => (n.category || inferSlotCategory(n.role, n.lockMode)) === 'changeable').length,
+                                replaceableCount: nextNodes.filter((n) => (n.category || inferSlotCategory(n.role, n.lockMode)) === 'replaceable').length,
+                              },
+                            },
                           };
                         });
                       }}
@@ -1526,6 +1856,159 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                 Save Slot Blueprint
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Rename & Recategorize Master Template */}
+      {renamingTpl && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSaveRenameModal}
+            className="bg-white border border-slate-200 rounded-lg max-w-lg w-full p-5 space-y-4"
+          >
+            <div>
+              <h3 className="text-base font-semibold text-[#0A1628]">
+                Rename &amp; Categorize Master Template
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Assign the primary proceeding type and any compatible proceeding types for this independent template.
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Template Name</label>
+              <input
+                type="text"
+                required
+                value={renameName}
+                onChange={(e) => setRenameName(e.target.value)}
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Primary Proceeding Type
+                </label>
+                <select
+                  value={renameProcId}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    setRenameProcId(id);
+                    if (!renameCompatIds.includes(id)) {
+                      setRenameCompatIds((prev) => [id, ...prev]);
+                    }
+                  }}
+                  className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-md bg-white"
+                >
+                  {proceedings.map((cat) => (
+                    <optgroup key={cat.id} label={cat.name}>
+                      {cat.items.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Language</label>
+                <select
+                  value={renameLanguage}
+                  onChange={(e) => setRenameLanguage(e.target.value as DraftLanguage)}
+                  className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-md bg-white"
+                >
+                  <option value="English">English</option>
+                  <option value="Hindi">Hindi</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Court</label>
+              <select
+                value={renameCourt}
+                onChange={(e) => setRenameCourt(e.target.value)}
+                className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-md bg-white"
+              >
+                {MADHYA_PRADESH_COURTS.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Also Compatible With (Optional)
+              </label>
+              <div className="max-h-32 overflow-y-auto border border-slate-200 rounded p-2 space-y-1 text-xs">
+                {allProceedings.map((item) => (
+                  <label key={item.id} className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={item.id === renameProcId || renameCompatIds.includes(item.id)}
+                      disabled={item.id === renameProcId}
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setRenameCompatIds((prev) => Array.from(new Set([...prev, item.id])));
+                        } else {
+                          setRenameCompatIds((prev) => prev.filter((x) => x !== item.id));
+                        }
+                      }}
+                    />
+                    <span>{item.name}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setRenamingTpl(null)}
+                className="px-3.5 py-1.5 text-xs border border-slate-300 rounded"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-1.5 text-xs font-medium bg-[#0A1628] text-white rounded"
+              >
+                Save Changes
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Modal: Template Archive Preview */}
+      {previewModalTpl && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-lg max-w-4xl w-full max-h-[88vh] flex flex-col">
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-semibold text-[#0A1628]">{previewModalTpl.name}</h3>
+                <p className="text-xs text-slate-500">{previewModalTpl.subtitle}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewModalTpl(null)}
+                className="px-3 py-1 text-xs border border-slate-300 rounded text-slate-700"
+              >
+                Close
+              </button>
+            </div>
+            <div
+              className="flex-1 overflow-y-auto p-6 bg-slate-50 text-sm leading-relaxed"
+              dangerouslySetInnerHTML={{
+                __html: `<div class="bg-white border border-slate-200 p-8 shadow-sm max-w-3xl mx-auto">${previewModalTpl.html}</div>`,
+              }}
+            />
           </div>
         </div>
       )}

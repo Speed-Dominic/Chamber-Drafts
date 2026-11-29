@@ -91,9 +91,11 @@ import {
 } from '../services/courtCompiler';
 import { redactMatterForCloudAI, restoreRedactedDraft } from '../services/redaction';
 import {
+  buildAISelectiveClonePlan,
   buildTemplateClonePlan,
+  CURRENT_BLUEPRINT_VERSION,
   exportClonedTemplateFromServer,
-  fitClonePlanWithAI,
+  generateBriefOfCaseWithAI,
   inspectTemplateArchiveOnServer,
   renderClonedArchivePreviewHtml,
 } from '../services/templateCloneClient';
@@ -291,6 +293,8 @@ function buildBlankMatter(
     relevantDates: '',
     includeChronology: includeChron,
     chronologyEvents: [],
+    briefOfCase: '',
+    includeBriefOfCase: false,
     facts: '',
     grounds: '',
     interimRelief: '',
@@ -452,6 +456,7 @@ export const DraftingStudio: React.FC<DraftingStudioProps> = ({
   const [cloneModalTemplate, setCloneModalTemplate] = useState<MasterTemplate | null>(null);
   const [showCloneMapper, setShowCloneMapper] = useState(false);
   const [isFittingCloneAI, setIsFittingCloneAI] = useState(false);
+  const [isGeneratingBriefAI, setIsGeneratingBriefAI] = useState(false);
 
   const activePart = draftParts.find((p) => p.id === activePartId) || draftParts[0];
   const currentMode: StudioDraftingMode = matter.draftingMode || 'new_case';
@@ -1090,7 +1095,13 @@ export const DraftingStudio: React.FC<DraftingStudioProps> = ({
   };
 
   const ensureTemplateWithBlueprint = async (tpl: MasterTemplate): Promise<MasterTemplate> => {
-    if (tpl.blueprint && tpl.blueprint.nodes.length > 0) return tpl;
+    if (
+      tpl.blueprint &&
+      tpl.blueprint.nodes.length > 0 &&
+      (tpl.blueprint.schemaVersion || 1) >= CURRENT_BLUEPRINT_VERSION
+    ) {
+      return tpl;
+    }
     if (!tpl.docxBinaryBase64) return tpl;
     const inspected = await inspectTemplateArchiveOnServer(
       tpl.docxBinaryBase64,
@@ -1322,6 +1333,41 @@ export const DraftingStudio: React.FC<DraftingStudioProps> = ({
     }
   };
 
+  const handleGenerateBriefWithAI = async () => {
+    if (!isOnline) {
+      setStudioNotice({
+        type: 'warning',
+        message:
+          'You are currently offline. You can write or paste your Brief of the Case directly in the field below.',
+      });
+      return;
+    }
+    setIsGeneratingBriefAI(true);
+    setStudioNotice(null);
+    try {
+      const res = await generateBriefOfCaseWithAI(matter, redactForCloud);
+      setMatter((prev) => ({
+        ...prev,
+        briefOfCase: res.briefOfCase,
+      }));
+      await onLogAudit(
+        redactForCloud ? 'Drafted Brief of the Case via AI (Redacted PII)' : 'Drafted Brief of the Case via AI',
+        'Cloud AI',
+        `${matter.title} (${matter.proceedingName})`
+      );
+      setStudioNotice({
+        type: 'success',
+        message:
+          'Brief of the Case drafted for review. Check "Include Brief of the Case in Final Output" if you find it fit to appear in the final petition.',
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unable to draft Brief of the Case via AI.';
+      setStudioNotice({ type: 'error', message: msg });
+    } finally {
+      setIsGeneratingBriefAI(false);
+    }
+  };
+
   const handleExecuteCloudAIDraft = async () => {
     setShowCloudGuardModal(false);
     if (!isOnline) {
@@ -1344,6 +1390,60 @@ export const DraftingStudio: React.FC<DraftingStudioProps> = ({
     await onSaveCase(updatedMatter);
 
     try {
+      // Exact Uploaded Template Path: AI inspects template blocks, keeps basic format untouched,
+      // and selectively picks & replaces ONLY blocks containing old-case matter!
+      if (selectedTemplate?.docxBinaryBase64) {
+        const readyTpl = await ensureTemplateWithBlueprint(selectedTemplate);
+        const selectivePlan = await buildAISelectiveClonePlan(
+          readyTpl,
+          updatedMatter,
+          settings,
+          redactForCloud
+        );
+
+        const aiContent: StructuredDraftContent = {
+          causeTitle: causeTitleSummaryPreview,
+          synopsisAndDates: updatedMatter.relevantDates,
+          briefOfCaseSection: updatedMatter.includeBriefOfCase
+            ? updatedMatter.briefOfCase || ''
+            : '',
+          factsSection: updatedMatter.facts,
+          groundsSection: updatedMatter.grounds,
+          interimReliefSection: updatedMatter.interimRelief || '',
+          prayerSection: updatedMatter.prayer,
+          verificationAndAffidavit: '',
+        };
+
+        const compiled = await compileIntoDuplicatedTemplateDraft(
+          readyTpl,
+          updatedMatter,
+          selectivePlan,
+          {
+            content: aiContent,
+            approvalStatus: 'AI Assisted (Unapproved)',
+            missingInformationChecklist: [],
+            unverifiedAuthoritiesAlert: [],
+            transitionalLawNote: '',
+            generationSource: redactForCloud
+              ? 'Cloud AI Assisted (Redacted)'
+              : 'Cloud AI Assisted (Direct)',
+          }
+        );
+
+        await onLogAudit(
+          redactForCloud
+            ? `AI Selective Content Pick in Exact ${compiled.docFormat} (Redacted PII)`
+            : `AI Selective Content Pick in Exact ${compiled.docFormat}`,
+          'Cloud AI',
+          `Cloned "${compiled.readyTpl.name}" (Replaced ${compiled.stats.replacedCount}, Repeated ${compiled.stats.repeatedEmittedCount}, Deleted ${compiled.stats.deletedCount})`
+        );
+        setStudioNotice({
+          type: 'warning',
+          message: `AI kept your template's exact format untouched and selectively updated only case-matter slots in "${compiled.readyTpl.name}" (${compiled.docFormat}). Review slots or preview before approving.`,
+        });
+        return;
+      }
+
       const cat = proceedings.find((c) => c.id === updatedMatter.proceedingCategoryId);
       const dataToSend = redactForCloud
         ? redactionPreview.redactedPayload
@@ -1387,9 +1487,12 @@ export const DraftingStudio: React.FC<DraftingStudioProps> = ({
         throw new Error(json.error || 'Cloud AI service returned an error.');
       }
 
-      const rawStructured = {
+      const rawStructured: StructuredDraftContent = {
         causeTitle: json.draft.causeTitle || '',
         synopsisAndDates: json.draft.synopsisAndDates || '',
+        briefOfCaseSection: updatedMatter.includeBriefOfCase
+          ? updatedMatter.briefOfCase || ''
+          : '',
         factsSection: json.draft.factsSection || '',
         groundsSection: json.draft.groundsSection || '',
         interimReliefSection: json.draft.interimReliefSection || '',
@@ -1400,38 +1503,6 @@ export const DraftingStudio: React.FC<DraftingStudioProps> = ({
       const restoredContent = redactForCloud
         ? restoreRedactedDraft(rawStructured, redactionPreview.tokenMap)
         : rawStructured;
-
-      if (selectedTemplate?.docxBinaryBase64) {
-        const compiled = await compileIntoDuplicatedTemplateDraft(selectedTemplate, updatedMatter, null, {
-          content: restoredContent,
-          approvalStatus: 'AI Assisted (Unapproved)',
-          missingInformationChecklist: json.draft.missingInformationChecklist || [],
-          unverifiedAuthoritiesAlert: json.draft.unverifiedAuthoritiesAlert || [],
-          transitionalLawNote: json.draft.transitionalLawNote || '',
-          generationSource: redactForCloud
-            ? 'Cloud AI Assisted (Redacted)'
-            : 'Cloud AI Assisted (Direct)',
-          planOverrides: {
-            factsText: restoredContent.factsSection,
-            groundsText: restoredContent.groundsSection,
-            interimReliefText: restoredContent.interimReliefSection,
-            prayerText: restoredContent.prayerSection,
-            fittedWithAI: true,
-          },
-        });
-        await onLogAudit(
-          redactForCloud
-            ? `Generated AI Draft in Exact Duplicated ${compiled.docFormat} (Redacted PII)`
-            : `Generated AI Draft in Exact Duplicated ${compiled.docFormat}`,
-          'Cloud AI',
-          `Cloned "${compiled.readyTpl.name}" for ${updatedMatter.title}`
-        );
-        setStudioNotice({
-          type: 'warning',
-          message: `AI-assisted draft compiled inside an exact duplicated copy of "${compiled.readyTpl.name}" (${compiled.docFormat}). Status is Unapproved — review slots and click Approve before downloading.`,
-        });
-        return;
-      }
 
       const baseParts =
         selectedTemplate?.parts && selectedTemplate.parts.length > 0
@@ -1447,6 +1518,7 @@ export const DraftingStudio: React.FC<DraftingStudioProps> = ({
 
       // Keep Standardized Common Court Heading + Cause Title + AI-refined Facts/Grounds/Prayer inside Memo or Pending I.A.
       const aiBodySections = {
+        briefOfCaseSection: restoredContent.briefOfCaseSection,
         factsSection: restoredContent.factsSection,
         groundsSection: restoredContent.groundsSection,
         interimReliefSection: restoredContent.interimReliefSection,
@@ -1827,8 +1899,9 @@ export const DraftingStudio: React.FC<DraftingStudioProps> = ({
     setIsExporting(true);
     try {
       const readyTpl = await ensureTemplateWithBlueprint(selectedTemplate);
+      const isSchemaFresh = (selectedTemplate.blueprint?.schemaVersion || 1) >= CURRENT_BLUEPRINT_VERSION;
       const nextPlan =
-        activeDraft?.clonePlan && activeDraft.clonePlan.templateId === readyTpl.id
+        isSchemaFresh && activeDraft?.clonePlan && activeDraft.clonePlan.templateId === readyTpl.id
           ? activeDraft.clonePlan
           : buildTemplateClonePlan(readyTpl, matter, settings);
       setCloneModalTemplate(readyTpl);
@@ -1852,19 +1925,20 @@ export const DraftingStudio: React.FC<DraftingStudioProps> = ({
     if (!isOnline) {
       setStudioNotice({
         type: 'warning',
-        message: 'Cloud AI Diplomatic Fit requires internet connectivity. You can still edit slots manually or export offline.',
+        message: 'AI selective content picking requires internet connectivity. You can still edit slots manually or export offline.',
       });
       return;
     }
     setIsFittingCloneAI(true);
     try {
-      const fittedPlan = await fitClonePlanWithAI(
+      const selectivePlan = await buildAISelectiveClonePlan(
         cloneModalTemplate,
         matter,
         settings,
         redact,
         activeDraft?.content
           ? {
+              briefText: activeDraft.content.briefOfCaseSection ?? matter.briefOfCase ?? '',
               factsText: activeDraft.content.factsSection || matter.facts,
               groundsText: activeDraft.content.groundsSection || matter.grounds,
               interimReliefText:
@@ -1873,14 +1947,16 @@ export const DraftingStudio: React.FC<DraftingStudioProps> = ({
             }
           : undefined
       );
-      setClonePlan(fittedPlan);
+      setClonePlan(selectivePlan);
       await onLogAudit(
-        redact ? 'Fitted Clone Template Content via AI (PII Redacted)' : 'Fitted Clone Template Content via AI',
+        redact
+          ? 'AI Picked Needed Template Slots (PII Redacted)'
+          : 'AI Picked Needed Template Slots',
         'Cloud AI',
         `${cloneModalTemplate.name} for ${matter.title}`
       );
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'AI diplomatic fitting failed.';
+      const msg = err instanceof Error ? err.message : 'AI selective picking failed.';
       setStudioNotice({ type: 'error', message: msg });
     } finally {
       setIsFittingCloneAI(false);
@@ -1897,9 +1973,12 @@ export const DraftingStudio: React.FC<DraftingStudioProps> = ({
       templates.find((t) => t.id === activeDraft?.templateId);
 
     // If user already has a compiled exact duplicate on activeDraft and hasn't asked to rebuild from scratch
+    const isTplSchemaFresh =
+      !targetTpl || (targetTpl.blueprint?.schemaVersion || 1) >= CURRENT_BLUEPRINT_VERSION;
     if (
       !overridePlan &&
       !forceFreshFromMatter &&
+      isTplSchemaFresh &&
       activeDraft?.clonedArchiveBase64 &&
       (!targetTpl || activeDraft.templateId === targetTpl.id)
     ) {
@@ -3378,6 +3457,72 @@ export const DraftingStudio: React.FC<DraftingStudioProps> = ({
                 )}
               </div>
             )}
+          </section>
+          )}
+
+          {/* Optional Card: Brief of the Case (Separate Opt-In Pre-Facts Summary) */}
+          {currentMode !== 'standalone_affidavit' && (
+          <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-3">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-base font-semibold text-[#0A1628]">
+                    Brief of the Case (Optional Summary)
+                  </h2>
+                  <span
+                    className={`text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded border ${
+                      matter.includeBriefOfCase
+                        ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                        : 'bg-slate-50 border-slate-200 text-slate-600'
+                    }`}
+                  >
+                    {matter.includeBriefOfCase ? 'Opted In — Included in Final Draft' : 'Opted Out — Excluded Unless Checked'}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Draft or generate a concise overview right before Facts. Opt it in only if you find it fit for the final output.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 shrink-0">
+                <button
+                  type="button"
+                  disabled={!isOnline || isGeneratingBriefAI}
+                  onClick={handleGenerateBriefWithAI}
+                  className="px-3 py-1.5 text-xs font-medium bg-[#B4882E] hover:bg-[#9C7322] disabled:opacity-50 text-white rounded flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  {isGeneratingBriefAI ? 'Drafting Brief...' : 'Draft Brief with AI'}
+                </button>
+                <label className="flex items-center gap-2 text-xs font-semibold text-[#0A1628] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(matter.includeBriefOfCase)}
+                    onChange={(e) =>
+                      setMatter((prev) => ({
+                        ...prev,
+                        includeBriefOfCase: e.target.checked,
+                      }))
+                    }
+                    className="rounded border-slate-300"
+                  />
+                  Include &ldquo;Brief of the Case&rdquo; in Final Output
+                </label>
+              </div>
+            </div>
+
+            <textarea
+              rows={3}
+              value={matter.briefOfCase || ''}
+              onChange={(e) =>
+                setMatter((prev) => ({
+                  ...prev,
+                  briefOfCase: e.target.value,
+                }))
+              }
+              placeholder="Write or click 'Draft Brief with AI' for a concise 2–4 paragraph case overview (only added to the final output when you check Include above)..."
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:border-[#0A1628]"
+            />
           </section>
           )}
 

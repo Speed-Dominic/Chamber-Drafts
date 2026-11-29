@@ -65,6 +65,7 @@ export function redactMatterForCloudAI(matter: CaseMatter): RedactionReport {
   const combinedSource = [
     matter.applicantDetails,
     matter.respondentDetails,
+    matter.briefOfCase || '',
     matter.facts,
     matter.grounds,
     matter.interimRelief || '',
@@ -104,6 +105,7 @@ export function redactMatterForCloudAI(matter: CaseMatter): RedactionReport {
       respondentDetails: respondentMasked,
       policeStationCrimeNo: applyMask(matter.policeStationCrimeNo),
       relevantDates: applyMask(matter.relevantDates),
+      briefOfCase: matter.briefOfCase ? applyMask(matter.briefOfCase) : '',
       facts: applyMask(matter.facts),
       grounds: applyMask(matter.grounds),
       prayer: applyMask(matter.prayer),
@@ -128,6 +130,7 @@ export function restoreRedactedDraft(
   return {
     causeTitle: restore(draft.causeTitle),
     synopsisAndDates: restore(draft.synopsisAndDates),
+    briefOfCaseSection: draft.briefOfCaseSection ? restore(draft.briefOfCaseSection) : undefined,
     factsSection: restore(draft.factsSection),
     groundsSection: restore(draft.groundsSection),
     interimReliefSection: draft.interimReliefSection ? restore(draft.interimReliefSection) : '',

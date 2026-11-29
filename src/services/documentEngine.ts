@@ -361,6 +361,7 @@ export function compileMultiPartDraftFromMatter(
     content: {
       causeTitle: `${matter.court}\n${matter.proceedingName} ${matter.caseNumber}`,
       synopsisAndDates: matter.relevantDates,
+      briefOfCaseSection: matter.includeBriefOfCase ? matter.briefOfCase || '' : '',
       factsSection: matter.facts,
       groundsSection: matter.grounds,
       interimReliefSection: matter.interimRelief,

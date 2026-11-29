@@ -4,6 +4,7 @@ import {
   CloneEditOperation,
   CloneOperationAction,
   MasterTemplate,
+  PreExportValidationReport,
   TemplateClonePlan,
   TemplateSlotRole,
 } from '../types/legal';
@@ -11,6 +12,7 @@ import {
 interface TemplateCloneMapperModalProps {
   template: MasterTemplate;
   plan: TemplateClonePlan;
+  validationReport?: PreExportValidationReport | null;
   isOnline: boolean;
   redactDefault: boolean;
   isFittingAI: boolean;
@@ -33,6 +35,8 @@ const ROLE_LABELS: Record<TemplateSlotRole, string> = {
   elaborate_respondent: 'Elaborate Respondent',
   chronology_heading: 'Chronology Heading',
   chronology_row: 'Chronology Row',
+  brief_heading: 'Brief of Case Heading',
+  brief_of_case: 'Brief of the Case',
   facts_heading: 'Facts Heading',
   fact_paragraph: 'Facts Block',
   grounds_heading: 'Grounds Heading',
@@ -53,6 +57,7 @@ const ROLE_LABELS: Record<TemplateSlotRole, string> = {
 export const TemplateCloneMapperModal: React.FC<TemplateCloneMapperModalProps> = ({
   template,
   plan,
+  validationReport,
   isOnline,
   redactDefault,
   isFittingAI,
@@ -65,6 +70,7 @@ export const TemplateCloneMapperModal: React.FC<TemplateCloneMapperModalProps> =
 }) => {
   const [filterAction, setFilterAction] = useState<'all' | CloneOperationAction>('all');
   const [redactPII, setRedactPII] = useState<boolean>(redactDefault);
+  const [showAIDiff, setShowAIDiff] = useState<boolean>(false);
 
   const counts = useMemo(() => {
     const ops = plan.operations;
@@ -72,6 +78,7 @@ export const TemplateCloneMapperModal: React.FC<TemplateCloneMapperModalProps> =
       all: ops.length,
       replace: ops.filter((o) => o.action === 'replace').length,
       clone_repeat: ops.filter((o) => o.action === 'clone_repeat').length,
+      insert_before: ops.filter((o) => o.action === 'insert_before').length,
       delete: ops.filter((o) => o.action === 'delete').length,
       keep: ops.filter((o) => o.action === 'keep').length,
     };
@@ -136,6 +143,9 @@ export const TemplateCloneMapperModal: React.FC<TemplateCloneMapperModalProps> =
                 { id: 'all', label: `All (${counts.all})` },
                 { id: 'replace', label: `Replaced (${counts.replace})` },
                 { id: 'clone_repeat', label: `Repeated (${counts.clone_repeat})` },
+                ...(counts.insert_before > 0
+                  ? [{ id: 'insert_before' as const, label: `Inserted (${counts.insert_before})` }]
+                  : []),
                 { id: 'delete', label: `Deleted (${counts.delete})` },
                 { id: 'keep', label: `Kept (${counts.keep})` },
               ] as const
@@ -164,7 +174,7 @@ export const TemplateCloneMapperModal: React.FC<TemplateCloneMapperModalProps> =
                 className="rounded border-slate-300"
               />
               <Lock className="w-3 h-3 text-[#B4882E]" />
-              <span>Redact PII before AI Fit</span>
+              <span>Redact PII before AI Pick</span>
             </label>
 
             <button
@@ -174,10 +184,85 @@ export const TemplateCloneMapperModal: React.FC<TemplateCloneMapperModalProps> =
               className="px-3 py-1.5 text-xs font-medium bg-[#B4882E] hover:bg-[#9C7322] disabled:opacity-50 text-white rounded flex items-center gap-1.5 whitespace-nowrap"
             >
               <Sparkles className="w-3.5 h-3.5" />
-              {isFittingAI ? 'Fitting to Template Style...' : 'AI Diplomatic Fit (Match Template)'}
+              {isFittingAI ? 'AI Picking Needed Slots...' : 'AI Pick & Replace Needed Slots'}
             </button>
           </div>
         </div>
+
+        {/* AI Content-Fitting Comparison & Validation Summary Strip */}
+        {(plan.aiComparison || validationReport) && (
+          <div className="px-6 py-2.5 bg-amber-50/60 border-b border-amber-200/80 text-xs space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-3 text-[#0A1628]">
+                {plan.aiComparison && (
+                  <span>
+                    <strong className="font-semibold">AI Fit Audit:</strong>{' '}
+                    {plan.aiComparison.changedCount} slot diff(s)
+                    {plan.aiComparison.preservedRedactionTokens.length > 0
+                      ? ` · ${plan.aiComparison.preservedRedactionTokens.length} redaction token(s) preserved`
+                      : ''}
+                    {plan.aiComparison.materialWarnings.length > 0 && (
+                      <span className="text-red-700 font-medium">
+                        {' '}
+                        · {plan.aiComparison.materialWarnings.length} material warning(s)
+                      </span>
+                    )}
+                  </span>
+                )}
+                {validationReport && (
+                  <span
+                    className={
+                      validationReport.blockingErrors.length > 0
+                        ? 'text-red-700 font-medium'
+                        : 'text-emerald-800 font-medium'
+                    }
+                  >
+                    14-Point Gate:{' '}
+                    {validationReport.blockingErrors.length > 0
+                      ? `${validationReport.blockingErrors.length} Blocking Error(s)`
+                      : `Passed (${validationReport.warnings.length} warning(s))`}
+                  </span>
+                )}
+              </div>
+              {plan.aiComparison && plan.aiComparison.diffs.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAIDiff((prev) => !prev)}
+                  className="text-[11px] font-medium text-[#9A7020] hover:underline"
+                >
+                  {showAIDiff ? 'Hide AI Diffs' : `Inspect ${plan.aiComparison.diffs.length} AI Diff(s)`}
+                </button>
+              )}
+            </div>
+
+            {plan.aiComparison && plan.aiComparison.materialWarnings.length > 0 && (
+              <div className="text-[11px] text-red-800 bg-red-50 border border-red-200 rounded px-2.5 py-1.5 space-y-0.5">
+                {plan.aiComparison.materialWarnings.map((w, i) => (
+                  <div key={i}>• {w}</div>
+                ))}
+              </div>
+            )}
+
+            {showAIDiff && plan.aiComparison && (
+              <div className="max-h-40 overflow-y-auto bg-white border border-amber-200 rounded divide-y divide-slate-100">
+                {plan.aiComparison.diffs.slice(0, 20).map((d, di) => (
+                  <div key={di} className="p-2 text-[11px] grid grid-cols-1 md:grid-cols-2 gap-2">
+                    <div>
+                      <div className="font-semibold text-slate-600">{d.label} (Before)</div>
+                      <div className="text-slate-500 line-clamp-2">{d.beforeText}</div>
+                    </div>
+                    <div>
+                      <div className="font-semibold text-emerald-800">
+                        After {d.warnings.length > 0 ? `· ${d.warnings.join('; ')}` : ''}
+                      </div>
+                      <div className="text-slate-800 line-clamp-2">{d.afterText}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Mapping Grid */}
         <div className="flex-1 overflow-y-auto">
@@ -242,14 +327,17 @@ export const TemplateCloneMapperModal: React.FC<TemplateCloneMapperModalProps> =
                             ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
                             : op.action === 'clone_repeat'
                               ? 'bg-blue-50 border-blue-300 text-blue-800'
-                              : op.action === 'delete'
-                                ? 'bg-red-50 border-red-300 text-red-800'
-                                : 'bg-slate-50 border-slate-300 text-slate-700'
+                              : op.action === 'insert_before'
+                                ? 'bg-amber-50 border-amber-300 text-amber-800'
+                                : op.action === 'delete'
+                                  ? 'bg-red-50 border-red-300 text-red-800'
+                                  : 'bg-slate-50 border-slate-300 text-slate-700'
                         }`}
                       >
                         <option value="keep">Keep Verbatim</option>
                         <option value="replace">Replace Text</option>
                         <option value="clone_repeat">Repeat Prototype</option>
+                        <option value="insert_before">Insert Before Block</option>
                         <option value="delete">Delete Block</option>
                       </select>
                     </td>
@@ -300,6 +388,45 @@ export const TemplateCloneMapperModal: React.FC<TemplateCloneMapperModalProps> =
                             className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded bg-white"
                           />
                         ))}
+
+                      {op.action === 'insert_before' && (
+                        <div className="space-y-2">
+                          {op.insertHeadingText !== undefined && (
+                            <input
+                              type="text"
+                              value={op.insertHeadingText}
+                              onChange={(e) =>
+                                updateOperation(op.id, (prev) => ({
+                                  ...prev,
+                                  insertHeadingText: e.target.value,
+                                }))
+                              }
+                              placeholder="Optional section heading (e.g., BRIEF OF THE CASE:)"
+                              className="w-full px-2.5 py-1 text-xs font-semibold border border-amber-300 rounded bg-amber-50/40"
+                            />
+                          )}
+                          {(op.repeatedItems || [op.newText || '']).map((itemText, itemIdx) => (
+                            <div key={itemIdx} className="flex items-start gap-1.5">
+                              <span className="font-mono-tabular text-[11px] text-slate-400 pt-1.5 w-6 shrink-0">
+                                {itemIdx + 1}.
+                              </span>
+                              <textarea
+                                rows={2}
+                                value={itemText}
+                                onChange={(e) => {
+                                  const next = [...(op.repeatedItems || [op.newText || ''])];
+                                  next[itemIdx] = e.target.value;
+                                  updateOperation(op.id, (prev) => ({
+                                    ...prev,
+                                    repeatedItems: next,
+                                  }));
+                                }}
+                                className="flex-1 px-2 py-1 text-xs border border-slate-300 rounded bg-white"
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      )}
 
                       {op.action === 'clone_repeat' && op.repeatedItems && (
                         <div className="space-y-1.5">
