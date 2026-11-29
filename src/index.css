@@ -136,16 +136,20 @@
   }
 
   #printable-court-document,
-  #printable-court-document * {
+  #printable-court-document *,
+  #printable-mention-memo,
+  #printable-mention-memo * {
     visibility: visible;
   }
 
-  #printable-court-document {
+  #printable-court-document,
+  #printable-mention-memo {
     position: absolute;
     left: 0;
     top: 0;
     width: 100%;
     max-width: none !important;
+    min-height: 0 !important;
     padding: 0 !important;
     margin: 0 !important;
     background: #ffffff !important;
@@ -159,4 +163,19 @@
     break-before: page;
     page-break-before: always;
   }
+
+  #printable-mention-memo,
+  #printable-mention-memo *,
+  #printable-mention-memo p[data-court-title="true"] {
+    break-before: auto !important;
+    page-break-before: auto !important;
+  }
+}
+
+#printable-mention-memo,
+#printable-mention-memo p,
+#printable-mention-memo td,
+#printable-mention-memo th,
+#printable-mention-memo li {
+  line-height: 1.5;
 }

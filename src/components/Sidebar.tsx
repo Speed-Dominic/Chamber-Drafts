@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   BookOpen,
+  ClipboardList,
   Cpu,
   FileCheck2,
   FileCode2,
@@ -32,6 +33,7 @@ interface SidebarProps {
     drafts: number;
     templates: number;
     documents: number;
+    mentionMemos?: number;
   };
 }
 
@@ -42,6 +44,7 @@ const NAV_ITEMS: Array<{
 }> = [
   { id: 'dashboard', label: 'Chamber Dashboard', icon: LayoutDashboard },
   { id: 'studio', label: 'Drafting Studio', icon: ScrollText },
+  { id: 'mention_memo', label: 'Mention Memo', icon: ClipboardList },
   { id: 'proceedings', label: 'Proceeding Library', icon: Scale },
   { id: 'templates', label: 'Master Template Library', icon: FileCode2 },
   { id: 'documents', label: 'Document Centre', icon: FolderOpen },
@@ -89,6 +92,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
           let countNum: number | undefined;
           if (item.id === 'templates') countNum = counts.templates;
           if (item.id === 'documents') countNum = counts.documents;
+          if (item.id === 'mention_memo' && (counts.mentionMemos ?? 0) > 0) {
+            countNum = counts.mentionMemos;
+          }
 
           return (
             <button

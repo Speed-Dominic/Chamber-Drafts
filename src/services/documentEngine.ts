@@ -667,7 +667,11 @@ function htmlTableToDocxTable(
 function htmlToDocxBlocks(
   html: string,
   profile: CourtFormattingProfile,
-  opts?: { hasPrecedingContent?: boolean; justCrossedPageBreak?: boolean }
+  opts?: {
+    hasPrecedingContent?: boolean;
+    justCrossedPageBreak?: boolean;
+    disableCourtTitlePageBreaks?: boolean;
+  }
 ): Array<Paragraph | Table> {
   const bodyHalfPts = profile.bodyFontSizePt * 2;
   const lineTwips = Math.round(profile.lineSpacing * 240);
@@ -682,7 +686,10 @@ function htmlToDocxBlocks(
       const text = (node.textContent || '').trim();
       if (text) {
         const shouldBreak =
-          !justCrossedBreak && hasEmittedContent && isCourtTitleHeadingText(text);
+          !opts?.disableCourtTitlePageBreaks &&
+          !justCrossedBreak &&
+          hasEmittedContent &&
+          isCourtTitleHeadingText(text);
         blocks.push(
           new Paragraph({
             alignment: AlignmentType.JUSTIFIED,
@@ -751,7 +758,11 @@ function htmlToDocxBlocks(
       const rawText = (el.textContent || '').trim();
       const isCourtTitle =
         el.getAttribute('data-court-title') === 'true' || isCourtTitleHeadingText(rawText);
-      const shouldPageBreak = !justCrossedBreak && hasEmittedContent && isCourtTitle;
+      const shouldPageBreak =
+        !opts?.disableCourtTitlePageBreaks &&
+        !justCrossedBreak &&
+        hasEmittedContent &&
+        isCourtTitle;
 
       const isHeadingTag =
         isCourtTitle ||
@@ -845,6 +856,10 @@ export async function generateDocxFromDraft(
 
   const children: Array<Paragraph | Table> = [];
 
+  const isMentionMemoDraft =
+    draft.proceedingName === 'Mention Memo' ||
+    (partsToRender.length > 0 && partsToRender.every((p) => p.role === 'memo'));
+
   if (partsToRender.length > 0) {
     partsToRender.forEach((part, idx) => {
       const insertedBreak = idx > 0 && part.startOnNewPage;
@@ -855,6 +870,7 @@ export async function generateDocxFromDraft(
         ...htmlToDocxBlocks(part.htmlContent, profile, {
           hasPrecedingContent: idx > 0,
           justCrossedPageBreak: insertedBreak,
+          disableCourtTitlePageBreaks: isMentionMemoDraft,
         })
       );
     });
@@ -1108,7 +1124,8 @@ function tokenizeSegmentsToLines(
 
 function renderHtmlFragmentToJsPdf(
   html: string,
-  profile: CourtFormattingProfile
+  profile: CourtFormattingProfile,
+  opts?: { disableCourtTitlePageBreaks?: boolean }
 ): { bytes: Uint8Array; pageCount: number } {
   const isLegal = profile.paperSize === 'LEGAL';
   const pageWidthMm = isLegal ? 215.9 : 210;
@@ -1200,7 +1217,8 @@ function renderHtmlFragmentToJsPdf(
 
     const rawText = (el.textContent || '').trim();
     const isCourtTitle =
-      el.getAttribute('data-court-title') === 'true' || isCourtTitleHeadingText(rawText);
+      !opts?.disableCourtTitlePageBreaks &&
+      (el.getAttribute('data-court-title') === 'true' || isCourtTitleHeadingText(rawText));
     if (isCourtTitle && hasRenderedContent) {
       if (cursorY > topMarginMm + sizePt * 0.3528 + 0.5) {
         doc.addPage();
@@ -1930,6 +1948,70 @@ export async function generatePdfFromDraft(
     profile
   );
   return rendered.bytes;
+}
+
+export async function generateSinglePageMentionMemoPdf(
+  html: string,
+  profileOverride?: Partial<CourtFormattingProfile>
+): Promise<{ bytes: Uint8Array; pageCount: number; fittedFontPt: number }> {
+  const baseProfile: CourtFormattingProfile = {
+    paperSize: 'A4',
+    fontFamily: profileOverride?.fontFamily || 'Times New Roman',
+    bodyFontSizePt: profileOverride?.bodyFontSizePt || 12,
+    headingFontSizePt: profileOverride?.headingFontSizePt || 13,
+    lineSpacing: profileOverride?.lineSpacing || 1.5,
+    paragraphAfterPt: profileOverride?.paragraphAfterPt ?? 4,
+    margins: profileOverride?.margins || {
+      top: 0.75,
+      bottom: 0.7,
+      left: 1.1,
+      right: 0.75,
+    },
+    includeRunningHeaderFooter: false,
+  };
+
+  const candidates: Array<{ fontPt: number; lineSpacing: number; afterPt: number; marginScale: number }> = [
+    { fontPt: baseProfile.bodyFontSizePt, lineSpacing: baseProfile.lineSpacing, afterPt: baseProfile.paragraphAfterPt, marginScale: 1 },
+    { fontPt: 11, lineSpacing: 1.5, afterPt: 3, marginScale: 0.9 },
+    { fontPt: 10.5, lineSpacing: 1.5, afterPt: 2, marginScale: 0.82 },
+    { fontPt: 9.5, lineSpacing: 1.35, afterPt: 2, marginScale: 0.75 },
+  ];
+
+  let lastBytes: Uint8Array | null = null;
+  let lastCount = 1;
+  let usedFontPt = baseProfile.bodyFontSizePt;
+
+  for (const c of candidates) {
+    const attemptProfile: CourtFormattingProfile = {
+      ...baseProfile,
+      bodyFontSizePt: c.fontPt,
+      lineSpacing: c.lineSpacing,
+      paragraphAfterPt: c.afterPt,
+      margins: {
+        top: Math.max(0.55, baseProfile.margins.top * c.marginScale),
+        bottom: Math.max(0.55, baseProfile.margins.bottom * c.marginScale),
+        left: Math.max(0.85, baseProfile.margins.left * c.marginScale),
+        right: Math.max(0.55, baseProfile.margins.right * c.marginScale),
+      },
+    };
+    const rendered = renderHtmlFragmentToJsPdf(html, attemptProfile, {
+      disableCourtTitlePageBreaks: true,
+    });
+    lastBytes = rendered.bytes;
+    lastCount = rendered.pageCount;
+    usedFontPt = c.fontPt;
+    if (rendered.pageCount <= 1) {
+      return { bytes: rendered.bytes, pageCount: 1, fittedFontPt: c.fontPt };
+    }
+  }
+
+  // Hard guarantee single page: keep page 1 if extraordinarily long text overflowed
+  const pdfDoc = await PDFDocument.load(lastBytes || new Uint8Array(0));
+  while (pdfDoc.getPageCount() > 1) {
+    pdfDoc.removePage(pdfDoc.getPageCount() - 1);
+  }
+  const singleBytes = new Uint8Array(await pdfDoc.save());
+  return { bytes: singleBytes, pageCount: lastCount > 1 ? 1 : lastCount, fittedFontPt: usedFontPt };
 }
 
 export function triggerDownloadBytes(

@@ -8,6 +8,8 @@ import {
   KnowledgeNote,
   LegalDraft,
   MasterTemplate,
+  MentionMemoFormat,
+  MentionMemoRecord,
   NavSection,
   ProceedingCategory,
   SecuritySettings,
@@ -16,6 +18,7 @@ import {
 import {
   deleteItemFromStore,
   loadOrSeedVault,
+  MENTION_MEMO_FORMAT_STORE_ID,
   putItemInStore,
   replaceStoreItems,
   sha256Hex,
@@ -24,6 +27,7 @@ import {
 import { Sidebar } from './components/Sidebar';
 import { DashboardView } from './components/DashboardView';
 import { DraftingStudio } from './components/DraftingStudio';
+import { MentionMemoView } from './components/MentionMemoView';
 import { ProceedingLibraryView } from './components/ProceedingLibraryView';
 import { TemplateLibraryView } from './components/TemplateLibraryView';
 import { DocumentCentreView } from './components/DocumentCentreView';
@@ -40,6 +44,10 @@ const SECTION_TITLES: Record<NavSection, { title: string; subtitle: string }> = 
   studio: {
     title: 'Drafting Studio',
     subtitle: 'Prepare, edit, approve, and export court-ready pleadings in English or Hindi',
+  },
+  mention_memo: {
+    title: 'Mention Memo',
+    subtitle: 'Constant single-page format across all case types — upload format & generate 1-page output',
   },
   proceedings: {
     title: 'Proceeding Library',
@@ -266,8 +274,45 @@ export default function App() {
     }
   };
 
+  const handleSaveMentionMemoFormat = async (format: MentionMemoFormat | null) => {
+    if (format) {
+      await putItemInStore('mentionMemos', format);
+    } else {
+      await deleteItemFromStore('mentionMemos', MENTION_MEMO_FORMAT_STORE_ID);
+    }
+    setVault((prev) => (prev ? { ...prev, mentionMemoFormat: format } : prev));
+  };
+
+  const handleSaveMentionMemoRecord = async (record: MentionMemoRecord) => {
+    await putItemInStore('mentionMemos', record);
+    setVault((prev) => {
+      if (!prev) return prev;
+      const existing = prev.mentionMemos || [];
+      const exists = existing.some((m) => m.id === record.id);
+      const next = exists
+        ? existing.map((m) => (m.id === record.id ? record : m))
+        : [record, ...existing];
+      return { ...prev, mentionMemos: next };
+    });
+  };
+
+  const handleDeleteMentionMemoRecord = async (id: string) => {
+    await deleteItemFromStore('mentionMemos', id);
+    setVault((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        mentionMemos: (prev.mentionMemos || []).filter((m) => m.id !== id),
+      };
+    });
+  };
+
   const handleRestoreVault = async (restored: VaultState) => {
     setStoredGeminiApiKey(restored.settings.customGeminiApiKey);
+    const mentionMemoItems: Array<MentionMemoFormat | MentionMemoRecord> = [
+      ...(restored.mentionMemoFormat ? [restored.mentionMemoFormat] : []),
+      ...(restored.mentionMemos || []),
+    ];
     await Promise.all([
       replaceStoreItems('cases', restored.cases),
       replaceStoreItems('drafts', restored.drafts),
@@ -277,6 +322,7 @@ export default function App() {
       replaceStoreItems('knowledge', restored.knowledge),
       replaceStoreItems('auditLog', restored.auditLog),
       putItemInStore('settings', { id: 'chamber-settings', ...restored.settings }),
+      replaceStoreItems('mentionMemos', mentionMemoItems),
     ]);
     setVault(restored);
     void refreshAiHealth(restored.settings.customGeminiApiKey);
@@ -412,6 +458,7 @@ export default function App() {
           drafts: vault.drafts.length,
           templates: vault.templates.length,
           documents: vault.documents.length,
+          mentionMemos: (vault.mentionMemos || []).length,
         }}
       />
 
@@ -479,6 +526,23 @@ export default function App() {
               initialQuickOptions={studioQuickOpts}
               onSaveCase={handleSaveCase}
               onSaveDraft={handleSaveDraft}
+              onSaveDocument={handleSaveDocument}
+              onLogAudit={handleLogAudit}
+            />
+          )}
+
+          {activeSection === 'mention_memo' && (
+            <MentionMemoView
+              cases={vault.cases}
+              proceedings={vault.proceedings}
+              settings={vault.settings}
+              mentionMemoFormat={vault.mentionMemoFormat || null}
+              mentionMemos={vault.mentionMemos || []}
+              isOnline={isOnline}
+              aiConfigured={aiServerStatus.aiConfigured}
+              onSaveMentionMemoFormat={handleSaveMentionMemoFormat}
+              onSaveMentionMemoRecord={handleSaveMentionMemoRecord}
+              onDeleteMentionMemoRecord={handleDeleteMentionMemoRecord}
               onSaveDocument={handleSaveDocument}
               onLogAudit={handleLogAudit}
             />

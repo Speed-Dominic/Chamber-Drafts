@@ -248,6 +248,60 @@ export async function inspectTemplateArchiveOnServer(
   return json;
 }
 
+function isVerifiedDateLine(text: string): boolean {
+  return /^\s*(?:Verified\s+(?:at|on)\b|Sworn\s+(?:and\s+verified\s+)?(?:at|on|before)\b)/i.test(
+    text
+  );
+}
+
+interface VerificationNodeGroup {
+  nodeIds: string[];
+  stmtNodeIds: string[];
+  verifiedNodeIds: string[];
+}
+
+function computeVerificationGroups(nodes: TemplateBlueprintNode[]): VerificationNodeGroup[] {
+  const groups: VerificationNodeGroup[] = [];
+  let current: VerificationNodeGroup | null = null;
+  let nonEmptyNonVerifSinceLast = 0;
+
+  for (const n of nodes) {
+    if (
+      n.role === 'court_heading' ||
+      n.role === 'affidavit_heading' ||
+      n.role === 'affidavit_deponent' ||
+      n.role === 'affidavit_para'
+    ) {
+      current = null;
+      nonEmptyNonVerifSinceLast = 0;
+      continue;
+    }
+
+    if (n.role === 'affidavit_verification') {
+      if (!current || nonEmptyNonVerifSinceLast > 3) {
+        current = { nodeIds: [], stmtNodeIds: [], verifiedNodeIds: [] };
+        groups.push(current);
+      }
+      current.nodeIds.push(n.nodeId);
+      if (isVerifiedDateLine(n.text)) {
+        current.verifiedNodeIds.push(n.nodeId);
+      } else {
+        current.stmtNodeIds.push(n.nodeId);
+      }
+      nonEmptyNonVerifSinceLast = 0;
+    } else if (current) {
+      if (n.text.trim().length > 0) {
+        nonEmptyNonVerifSinceLast++;
+        if (nonEmptyNonVerifSinceLast > 3) {
+          current = null;
+        }
+      }
+    }
+  }
+
+  return groups;
+}
+
 export function buildTemplateClonePlan(
   template: MasterTemplate,
   matter: CaseMatter,
@@ -508,6 +562,51 @@ export function buildTemplateClonePlan(
     if (proto.isListItem) return 'keep_native_list';
     return fallback;
   };
+
+  // Group affidavit_verification blocks so each affidavit emits its verification statement & "Verified at" ONCE
+  const verificationGroups = computeVerificationGroups(nodes);
+  const verificationActionByNodeId = new Map<
+    string,
+    { action: 'replace' | 'delete'; newText?: string }
+  >();
+  {
+    const statementOnly = `I, ${(deponent.name || '[DEPONENT NAME]').trim()}, the above-named deponent do hereby verify that the contents of this affidavit are true and correct to my knowledge and record.`;
+    const verifiedAtOnly = `Verified at ${place} on this ${today}.`;
+    for (const grp of verificationGroups) {
+      if (grp.stmtNodeIds.length > 0 && grp.verifiedNodeIds.length > 0) {
+        verificationActionByNodeId.set(grp.stmtNodeIds[0], {
+          action: 'replace',
+          newText: statementOnly,
+        });
+        for (const extraStmtId of grp.stmtNodeIds.slice(1)) {
+          verificationActionByNodeId.set(extraStmtId, { action: 'delete' });
+        }
+        verificationActionByNodeId.set(grp.verifiedNodeIds[0], {
+          action: 'replace',
+          newText: verifiedAtOnly,
+        });
+        for (const extraVerId of grp.verifiedNodeIds.slice(1)) {
+          verificationActionByNodeId.set(extraVerId, { action: 'delete' });
+        }
+      } else if (grp.stmtNodeIds.length > 0) {
+        verificationActionByNodeId.set(grp.stmtNodeIds[0], {
+          action: 'replace',
+          newText: `${statementOnly}\n${verifiedAtOnly}`,
+        });
+        for (const extraStmtId of grp.stmtNodeIds.slice(1)) {
+          verificationActionByNodeId.set(extraStmtId, { action: 'delete' });
+        }
+      } else if (grp.verifiedNodeIds.length > 0) {
+        verificationActionByNodeId.set(grp.verifiedNodeIds[0], {
+          action: 'replace',
+          newText: `${statementOnly}\n${verifiedAtOnly}`,
+        });
+        for (const extraVerId of grp.verifiedNodeIds.slice(1)) {
+          verificationActionByNodeId.set(extraVerId, { action: 'delete' });
+        }
+      }
+    }
+  }
 
   for (let nodeIdx = 0; nodeIdx < nodes.length; nodeIdx++) {
     const node = nodes[nodeIdx];
@@ -1590,31 +1689,34 @@ export function buildTemplateClonePlan(
     }
 
     if (node.role === 'affidavit_verification') {
-      const statementOnly = `I, ${(deponent.name || '[DEPONENT NAME]').trim()}, the above-named deponent do hereby verify that the contents of this affidavit are true and correct to my knowledge and record.`;
-      const verifiedAtOnly = `Verified at ${place} on this ${today}.`;
-      const isVerifiedAtLine = /^\s*Verified\s+at\b/i.test(node.text);
-      const hasSeparateVerifiedAtSibling = nodes.some(
-        (other, oi) =>
-          oi > nodeIdx &&
-          oi <= nodeIdx + 3 &&
-          other.role === 'affidavit_verification' &&
-          /^\s*Verified\s+at\b/i.test(other.text)
-      );
-      const nextVerification = isVerifiedAtLine
-        ? verifiedAtOnly
-        : hasSeparateVerifiedAtSibling
-          ? statementOnly
+      const plannedVerif = verificationActionByNodeId.get(node.nodeId);
+      if (plannedVerif?.action === 'delete') {
+        operations.push({
+          id: `op-${node.nodeId}`,
+          nodeId: node.nodeId,
+          xmlPart: node.xmlPart,
+          kind: node.kind,
+          role: node.role,
+          action: 'delete',
+          originalText: node.text,
+        });
+      } else {
+        const statementOnly = `I, ${(deponent.name || '[DEPONENT NAME]').trim()}, the above-named deponent do hereby verify that the contents of this affidavit are true and correct to my knowledge and record.`;
+        const verifiedAtOnly = `Verified at ${place} on this ${today}.`;
+        const fallbackText = isVerifiedDateLine(node.text)
+          ? verifiedAtOnly
           : `${statementOnly}\n${verifiedAtOnly}`;
-      operations.push({
-        id: `op-${node.nodeId}`,
-        nodeId: node.nodeId,
-        xmlPart: node.xmlPart,
-        kind: node.kind,
-        role: node.role,
-        action: 'replace',
-        originalText: node.text,
-        newText: nextVerification,
-      });
+        operations.push({
+          id: `op-${node.nodeId}`,
+          nodeId: node.nodeId,
+          xmlPart: node.xmlPart,
+          kind: node.kind,
+          role: node.role,
+          action: 'replace',
+          originalText: node.text,
+          newText: plannedVerif?.newText ?? fallbackText,
+        });
+      }
       continue;
     }
 
@@ -2379,6 +2481,76 @@ export async function buildAISelectiveClonePlan(
         repeatedRows: nextRows,
         surplusNodeIdsToDelete: nextSurplus,
       });
+    }
+  }
+
+  // Post-merge verification deduplication: guarantee each affidavit verification group emits
+  // the verification statement and "Verified at..." date line at most ONCE (never repeated twice).
+  {
+    const verGroups = computeVerificationGroups(nodes);
+    const nextOpIndexByNodeId = new Map<string, number>();
+    nextOps.forEach((op, i) => nextOpIndexByNodeId.set(op.nodeId, i));
+
+    for (const grp of verGroups) {
+      let seenStatement = false;
+      let seenVerifiedAt = false;
+      for (const nid of grp.nodeIds) {
+        const opIdx = nextOpIndexByNodeId.get(nid);
+        if (opIdx === undefined) continue;
+        const op = nextOps[opIdx];
+        if (op.action === 'delete' || op.kind === 'table_row' || op.action === 'clone_repeat') {
+          continue;
+        }
+        const rawText =
+          (op.action === 'replace' && op.newText !== undefined ? op.newText : op.originalText) || '';
+        const lines = rawText.split('\n');
+        const keptLines: string[] = [];
+        const startedWithStatement = seenStatement;
+
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed) continue;
+          const isStmtLine =
+            /\b(?:do\s+hereby\s+(?:declare\s+and\s+)?verify|hereby\s+verify\b|above[\s-]+named\s+deponent\b.*\bverify)\b/i.test(
+              trimmed
+            );
+          const isVerDate = isVerifiedDateLine(trimmed);
+          if (isStmtLine) {
+            if (seenStatement) continue;
+            seenStatement = true;
+            keptLines.push(trimmed);
+          } else if (isVerDate) {
+            if (seenVerifiedAt) continue;
+            seenVerifiedAt = true;
+            keptLines.push(trimmed);
+          } else if (!startedWithStatement) {
+            seenStatement = true;
+            keptLines.push(trimmed);
+          }
+        }
+
+        if (keptLines.length === 0) {
+          nextOps[opIdx] = {
+            ...op,
+            action: 'delete',
+            newText: undefined,
+            repeatedItems: undefined,
+            repeatedRows: undefined,
+            surplusNodeIdsToDelete: undefined,
+          };
+        } else {
+          const filtered = keptLines.join('\n');
+          if (filtered !== rawText) {
+            nextOps[opIdx] = {
+              ...op,
+              action: 'replace',
+              newText: filtered,
+              repeatedItems: undefined,
+              surplusNodeIdsToDelete: undefined,
+            };
+          }
+        }
+      }
     }
   }
 

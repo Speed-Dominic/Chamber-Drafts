@@ -5,6 +5,8 @@ import {
   KnowledgeNote,
   LegalDraft,
   MasterTemplate,
+  MentionMemoFormat,
+  MentionMemoRecord,
   ProceedingCategory,
   SecuritySettings,
 } from '../types/legal';
@@ -18,7 +20,9 @@ import { arrayBufferToBase64 } from './documentEngine';
 import { setStoredGeminiApiKey } from './aiClient';
 
 const DB_NAME = 'chamber-draft-vault-v2';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
+
+export const MENTION_MEMO_FORMAT_STORE_ID = 'mention-memo-constant-format';
 
 export type StoreName =
   | 'cases'
@@ -28,7 +32,8 @@ export type StoreName =
   | 'proceedings'
   | 'knowledge'
   | 'auditLog'
-  | 'settings';
+  | 'settings'
+  | 'mentionMemos';
 
 export interface VaultState {
   cases: CaseMatter[];
@@ -39,6 +44,8 @@ export interface VaultState {
   knowledge: KnowledgeNote[];
   auditLog: AuditLogEntry[];
   settings: SecuritySettings;
+  mentionMemoFormat?: MentionMemoFormat | null;
+  mentionMemos?: MentionMemoRecord[];
 }
 
 function openVaultDB(): Promise<IDBDatabase> {
@@ -55,6 +62,7 @@ function openVaultDB(): Promise<IDBDatabase> {
         'knowledge',
         'auditLog',
         'settings',
+        'mentionMemos',
       ];
       for (const store of stores) {
         if (!db.objectStoreNames.contains(store)) {
@@ -121,17 +129,29 @@ export async function replaceStoreItems<T extends { id: string }>(
 
 export async function loadOrSeedVault(): Promise<VaultState> {
   const db = await openVaultDB();
-  const [cases, drafts, templates, documents, proceedings, knowledge, auditLog, settingsRows] =
-    await Promise.all([
-      getAllFromStore<CaseMatter>(db, 'cases'),
-      getAllFromStore<LegalDraft>(db, 'drafts'),
-      getAllFromStore<MasterTemplate>(db, 'templates'),
-      getAllFromStore<GeneratedDocument>(db, 'documents'),
-      getAllFromStore<ProceedingCategory>(db, 'proceedings'),
-      getAllFromStore<KnowledgeNote>(db, 'knowledge'),
-      getAllFromStore<AuditLogEntry>(db, 'auditLog'),
-      getAllFromStore<SecuritySettings & { id: string }>(db, 'settings'),
-    ]);
+  const [
+    cases,
+    drafts,
+    templates,
+    documents,
+    proceedings,
+    knowledge,
+    auditLog,
+    settingsRows,
+    mentionMemoRows,
+  ] = await Promise.all([
+    getAllFromStore<CaseMatter>(db, 'cases'),
+    getAllFromStore<LegalDraft>(db, 'drafts'),
+    getAllFromStore<MasterTemplate>(db, 'templates'),
+    getAllFromStore<GeneratedDocument>(db, 'documents'),
+    getAllFromStore<ProceedingCategory>(db, 'proceedings'),
+    getAllFromStore<KnowledgeNote>(db, 'knowledge'),
+    getAllFromStore<AuditLogEntry>(db, 'auditLog'),
+    getAllFromStore<SecuritySettings & { id: string }>(db, 'settings'),
+    db.objectStoreNames.contains('mentionMemos')
+      ? getAllFromStore<MentionMemoFormat | MentionMemoRecord>(db, 'mentionMemos')
+      : Promise.resolve([]),
+  ]);
 
   if (proceedings.length === 0 && settingsRows.length === 0) {
     const seedAudit: AuditLogEntry[] = [
@@ -153,6 +173,7 @@ export async function loadOrSeedVault(): Promise<VaultState> {
       replaceStoreItems('knowledge', SAMPLE_KNOWLEDGE_NOTES),
       replaceStoreItems('auditLog', seedAudit),
       putItemInStore('settings', { id: 'chamber-settings', ...DEFAULT_SECURITY_SETTINGS }),
+      replaceStoreItems('mentionMemos', []),
     ]);
 
     return {
@@ -164,6 +185,8 @@ export async function loadOrSeedVault(): Promise<VaultState> {
       knowledge: SAMPLE_KNOWLEDGE_NOTES,
       auditLog: seedAudit,
       settings: DEFAULT_SECURITY_SETTINGS,
+      mentionMemoFormat: null,
+      mentionMemos: [],
     };
   }
 
@@ -185,6 +208,14 @@ export async function loadOrSeedVault(): Promise<VaultState> {
 
   setStoredGeminiApiKey(loadedSettings.customGeminiApiKey);
 
+  const mentionMemoFormat =
+    (mentionMemoRows.find((r) => r.id === MENTION_MEMO_FORMAT_STORE_ID) as
+      | MentionMemoFormat
+      | undefined) || null;
+  const mentionMemos = (
+    mentionMemoRows.filter((r) => r.id !== MENTION_MEMO_FORMAT_STORE_ID) as MentionMemoRecord[]
+  ).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+
   return {
     cases: cases.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
     drafts: drafts.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
@@ -194,6 +225,8 @@ export async function loadOrSeedVault(): Promise<VaultState> {
     knowledge: knowledge.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
     auditLog: auditLog.sort((a, b) => b.timestamp.localeCompare(a.timestamp)),
     settings: loadedSettings,
+    mentionMemoFormat,
+    mentionMemos,
   };
 }
 

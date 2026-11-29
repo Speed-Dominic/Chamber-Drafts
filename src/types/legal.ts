@@ -1,6 +1,7 @@
 export type NavSection =
   | 'dashboard'
   | 'studio'
+  | 'mention_memo'
   | 'proceedings'
   | 'templates'
   | 'documents'
@@ -694,3 +695,100 @@ export interface RedactionReport {
   };
   tokenMap: Array<{ token: string; original: string; fieldLabel: string }>;
 }
+
+export type MentionMemoFieldKey =
+  | 'court_bench'
+  | 'proceeding_type'
+  | 'institution_no'
+  | 'case_number'
+  | 'petitioner_name'
+  | 'respondent_name'
+  | 'cause_title'
+  | 'office_defaults'
+  | 'reason_for_posting'
+  | 'urgency_reason'
+  | 'prayed_posting_date'
+  | 'bench_court_no'
+  | 'list_item_no'
+  | 'mention_date'
+  | 'counsel_name'
+  | 'counsel_side'
+  | 'counsel_block'
+  | 'counsel_contact'
+  | 'place'
+  | 'custom';
+
+export type MentionMemoPartyRepresented =
+  | 'Petitioner'
+  | 'Applicant'
+  | 'Appellant'
+  | 'Revisionist'
+  | 'Respondent'
+  | 'Non-Applicant';
+
+export interface MentionMemoTableCellMapping {
+  cellIndex: number;
+  fieldKey: MentionMemoFieldKey;
+  prefixLabel?: string;
+}
+
+export interface MentionMemoSlotMapping {
+  nodeId: string;
+  xmlPart: string;
+  kind: 'paragraph' | 'heading' | 'table_row';
+  originalText: string;
+  cells?: string[];
+  action: 'keep' | 'replace';
+  fieldKey?: MentionMemoFieldKey;
+  targetCellIndex?: number;
+  cellMappings?: MentionMemoTableCellMapping[];
+  prefixLabel?: string;
+  customLabel?: string;
+  staticReplacement?: string;
+}
+
+export interface MentionMemoFormat {
+  id: string;
+  name: string;
+  fileName: string;
+  archiveFormat: TemplateArchiveFormat;
+  fileSizeBytes: number;
+  archiveBase64: string;
+  extractedPreviewText: string;
+  blueprint: TemplateBlueprint;
+  slotMappings: MentionMemoSlotMapping[];
+  uploadedAt: string;
+  updatedAt: string;
+}
+
+export interface MentionMemoRecord {
+  id: string;
+  matterId?: string;
+  court: string;
+  proceedingType: string;
+  institutionNo: string;
+  caseNumber: string;
+  petitionerName: string;
+  respondentName: string;
+  officeDefaults: string;
+  reasonForPosting: string;
+  urgencyReason: string;
+  prayedPostingDate: string;
+  benchOrCourtRoom: string;
+  listTypeAndItemNo: string;
+  mentionDate: string;
+  counselName: string;
+  partyRepresented: MentionMemoPartyRepresented;
+  counselSide: string;
+  counselContact: string;
+  place: string;
+  customFieldValues?: Record<string, string>;
+  renderedHtml: string;
+  renderedText: string;
+  outputArchiveBase64?: string;
+  outputArchiveFormat?: TemplateArchiveFormat;
+  outputFileName?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+

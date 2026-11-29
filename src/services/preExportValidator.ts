@@ -452,8 +452,18 @@ export function runPreExportValidation({
           : petitioners[matter.standaloneAffidavitConfig?.deponentIndex || 0]?.name || petitioners[0]?.name;
     const expectedName = (deponentCandidate || '').trim();
     if (expectedName && expectedName.length > 2) {
-      const missingInDep = depOps.some((o) => !(o.newText || o.originalText).toLowerCase().includes(expectedName.toLowerCase()));
-      const missingInVer = verOps.some((o) => !(o.newText || o.originalText).toLowerCase().includes(expectedName.toLowerCase()));
+      const verStmtOps = verOps.filter(
+        (o) =>
+          !/^\s*(?:Verified\s+(?:at|on)\b|Sworn\s+(?:and\s+verified\s+)?(?:at|on|before)\b)/i.test(
+            (o.newText || o.originalText).trim()
+          )
+      );
+      const missingInDep = depOps.some(
+        (o) => !(o.newText || o.originalText).toLowerCase().includes(expectedName.toLowerCase())
+      );
+      const missingInVer = verStmtOps.some(
+        (o) => !(o.newText || o.originalText).toLowerCase().includes(expectedName.toLowerCase())
+      );
       if (missingInDep || missingInVer) {
         deponentWarning = `Deponent "${expectedName}" does not match all affidavit/verification blocks.`;
       }

@@ -1551,6 +1551,7 @@ export function classifyTemplateNodesDeterministic(
 
   let zone: SectionZone = 'header';
   let sawVersusInZone = false;
+  let sawVerificationHeadingInAffidavit = false;
   const { tablePurposes, tablesMeta } = detectTablesPurposeMap(blocks);
 
   // Precompute whether each cause_title table contains detailed party rows (S/o, R/o, Aged about, Institutional)
@@ -1753,12 +1754,17 @@ export function classifyTemplateNodesDeterministic(
     ) {
       zone = 'prayer';
       role = 'prayer';
-    } else if (/^AFFIDAVIT[:\-\s]*$/i.test(upper) && t.length < 65) {
+    } else if (
+      /^AFFIDAVIT(?:\s+(?:IN\s+SUPPORT(?:\s+OF\s+.*)?|OF\s+.*))?[:\-\s]*$/i.test(upper) &&
+      t.length < 95
+    ) {
       zone = 'affidavit';
       sawVersusInZone = false;
+      sawVerificationHeadingInAffidavit = false;
       role = 'affidavit_heading';
       lockMode = 'keep_verbatim';
     } else if (/^VERIFICATION[:\-\s]*$/i.test(upper) && t.length < 40) {
+      sawVerificationHeadingInAffidavit = true;
       role = 'keep_verbatim';
       lockMode = 'keep_verbatim';
     } else if (
@@ -1769,6 +1775,7 @@ export function classifyTemplateNodesDeterministic(
     ) {
       zone = 'list_of_docs';
       sawVersusInZone = false;
+      sawVerificationHeadingInAffidavit = false;
       role = 'keep_verbatim';
       lockMode = 'keep_verbatim';
     } else if (/^[\-\s]*V\s*E\s*R\s*S\s*U\s*S[\-\s]*$|^V\/S\.?$|^VS\.?$/i.test(upper)) {
@@ -1797,8 +1804,10 @@ export function classifyTemplateNodesDeterministic(
     ) {
       role = 'counsel_signoff';
     } else if (
-      (/^(I,\s+.*do\s+hereby\s+verify|Verified\s+at\b)/i.test(t) ||
-        /\bdo\s+hereby\s+verify\b/i.test(t)) &&
+      (/^\s*(?:I[,\s]+.*\bdo\s+hereby\s+(?:declare\s+and\s+)?verify|I[,\s]+.*above[\s-]+named\s+deponent\b.*\bverify|Verified\s+(?:at|on)\b|Sworn\s+(?:and\s+verified\s+)?(?:at|on|before)\b)/i.test(
+        t
+      ) ||
+        /\bdo\s+hereby\s+(?:declare\s+and\s+)?verify\b/i.test(t)) &&
       (zone === 'affidavit' || zone === 'prayer' || zone === 'other_boiler')
     ) {
       role = 'affidavit_verification';
@@ -1933,7 +1942,19 @@ export function classifyTemplateNodesDeterministic(
           /(solemnly\s+affirm|state\s+on\s+oath|S\/o|D\/o|W\/o|aged\s+about)/i.test(t)
         ) {
           role = 'affidavit_deponent';
-        } else if (/^VERIF/i.test(upper) && t.length >= 40) {
+        } else if (
+          /^VERIF/i.test(upper) && t.length >= 40
+        ) {
+          role = 'affidavit_verification';
+        } else if (
+          sawVerificationHeadingInAffidavit &&
+          !/^(?:DEPONENT|IDENTIFIED\s+BY|OATH\s+COMMISSIONER|NOTARY|SOLEMNLY\s+AFFIRMED|PLACE|DATE|DATED|COUNSEL|ADVOCATE)\b/i.test(
+            upper
+          ) &&
+          /\b(?:verify|verified|true\s+and\s+correct|personal\s+knowledge|record|nothing\s+material|concealed)\b/i.test(
+            t
+          )
+        ) {
           role = 'affidavit_verification';
         } else if (hasTabbedSideDesignation(t, 'pet')) {
           role = 'standard_cause_title_petitioner';
@@ -2862,10 +2883,23 @@ function ensureDocxParagraphPageBreakBefore(pXml: string): string {
   return pXml.replace(/^(<w:p\b[^>]*>)/, '$1<w:pPr><w:pageBreakBefore/></w:pPr>');
 }
 
+function stripDocxParagraphPageBreakBefore(pXml: string): string {
+  return pXml.replace(
+    /<w:pageBreakBefore\b[^>]*\/>|<w:pageBreakBefore\b[^>]*>[\s\S]*?<\/w:pageBreakBefore>/gi,
+    ''
+  );
+}
+
 export async function cloneAndPatchTemplateArchive(
   buffer: Uint8Array | Buffer,
   fileName: string,
-  operations: CloneEditOperation[]
+  operations: CloneEditOperation[],
+  options?: {
+    skipCourtTitlePageBreaks?: boolean;
+    enforceLineSpacing?: number;
+    counselAnchorNodeId?: string;
+    minBlankLinesBeforeCounsel?: number;
+  }
 ): Promise<{
   clonedBytes: Uint8Array;
   archiveFormat: TemplateArchiveFormat;
@@ -2923,6 +2957,7 @@ export async function cloneAndPatchTemplateArchive(
   }
 
   const courtTitleBreakNodeIds = new Set<string>();
+  const skipCourtTitlePageBreaks = Boolean(options?.skipCourtTitlePageBreaks);
   const bodyPartName = isOdt ? 'content.xml' : 'word/document.xml';
   const bodyXml = indexed.xmlParts.get(bodyPartName) || '';
   const bodyBlocks = indexed.blocks.filter((b) => b.xmlPart === bodyPartName);
@@ -2931,41 +2966,134 @@ export async function cloneAndPatchTemplateArchive(
   let prevSurvivingBlockXml = '';
   let prevSurvivingWasCourtHeading: boolean = false;
 
-  for (const block of bodyBlocks) {
-    if (deletedNodeIds.has(block.nodeId)) continue;
-    const op = opByNodeId.get(block.nodeId);
-    const effectiveText =
-      op?.action === 'replace' && op.newText !== undefined ? op.newText : block.text;
-    const isPara = block.kind !== 'table_row';
-    const isHeadingStart: boolean =
-      isPara &&
-      (isCourtTitleStartText(effectiveText) ||
-        (op?.role === 'court_heading' &&
-          !prevSurvivingWasCourtHeading &&
-          !/^(?:AT\s+|BENCH\b)/i.test(effectiveText.trim())));
+  if (!skipCourtTitlePageBreaks) {
+    for (const block of bodyBlocks) {
+      if (deletedNodeIds.has(block.nodeId)) continue;
+      const op = opByNodeId.get(block.nodeId);
+      const effectiveText =
+        op?.action === 'replace' && op.newText !== undefined ? op.newText : block.text;
+      const isPara = block.kind !== 'table_row';
+      const isHeadingStart: boolean =
+        isPara &&
+        (isCourtTitleStartText(effectiveText) ||
+          (op?.role === 'court_heading' &&
+            !prevSurvivingWasCourtHeading &&
+            !/^(?:AT\s+|BENCH\b)/i.test(effectiveText.trim())));
 
-    if (isHeadingStart && survivingBodyCount > 0) {
-      // Check if an undeleted explicit page break already precedes this block
-      const gapXml = bodyXml.slice(prevSurvivingEnd, block.start);
-      const hasExistingPageBreak = isOdt
-        ? /fo:break-before="page"/i.test(block.rawXml) || /fo:break-before="page"/i.test(gapXml)
-        : /<w:br\b[^>]*w:type="page"/i.test(prevSurvivingBlockXml) ||
-          /<w:br\b[^>]*w:type="page"/i.test(gapXml) ||
-          /<w:pageBreakBefore\s*\/>|<w:pageBreakBefore\b[^>]*w:val="(?:1|true|on)"/i.test(
-            block.rawXml
-          );
+      if (isHeadingStart && survivingBodyCount > 0) {
+        // Check if an undeleted explicit page break already precedes this block
+        const gapXml = bodyXml.slice(prevSurvivingEnd, block.start);
+        const hasExistingPageBreak = isOdt
+          ? /fo:break-before="page"/i.test(block.rawXml) || /fo:break-before="page"/i.test(gapXml)
+          : /<w:br\b[^>]*w:type="page"/i.test(prevSurvivingBlockXml) ||
+            /<w:br\b[^>]*w:type="page"/i.test(gapXml) ||
+            /<w:pageBreakBefore\s*\/>|<w:pageBreakBefore\b[^>]*w:val="(?:1|true|on)"/i.test(
+              block.rawXml
+            );
 
-      if (!hasExistingPageBreak) {
-        courtTitleBreakNodeIds.add(block.nodeId);
+        if (!hasExistingPageBreak) {
+          courtTitleBreakNodeIds.add(block.nodeId);
+        }
+      }
+
+      if ((effectiveText || '').trim().length > 0 || block.kind === 'table_row') {
+        survivingBodyCount++;
+      }
+      prevSurvivingEnd = block.trailingSpacerEnd ?? block.listItemEnd ?? block.end;
+      prevSurvivingBlockXml = block.rawXml;
+      prevSurvivingWasCourtHeading = isHeadingStart || op?.role === 'court_heading';
+    }
+  }
+
+  // Ensure at least N blank lines above counsel signature block if requested (e.g., 3 lines for signature space in Mention Memo)
+  if (options?.counselAnchorNodeId && (options.minBlankLinesBeforeCounsel ?? 0) > 0) {
+    const minLines = options.minBlankLinesBeforeCounsel!;
+    const anchorBlock = indexed.spansByNodeId.get(options.counselAnchorNodeId);
+    if (anchorBlock && anchorBlock.xmlPart === bodyPartName) {
+      const anchorIdx = bodyBlocks.findIndex((b) => b.nodeId === anchorBlock.nodeId);
+      if (anchorIdx > 0) {
+        let existingEmptyCount = 0;
+        let prevContentBlock: (typeof bodyBlocks)[number] | undefined;
+        for (let k = anchorIdx - 1; k >= 0; k--) {
+          const b = bodyBlocks[k];
+          if (deletedNodeIds.has(b.nodeId)) continue;
+          const bOp = opByNodeId.get(b.nodeId);
+          const effText =
+            bOp?.action === 'replace' && bOp.newText !== undefined ? bOp.newText : b.text;
+          if (b.kind !== 'table_row' && (effText || '').trim().length === 0) {
+            existingEmptyCount++;
+            continue;
+          }
+          prevContentBlock = b;
+          break;
+        }
+
+        const anchorBeforeLines = Math.floor((anchorBlock.spacing?.beforePt || 0) / 18);
+        const totalBeforeLines = existingEmptyCount + anchorBeforeLines;
+        const neededLines = Math.max(0, minLines - totalBeforeLines);
+
+        if (neededLines > 0) {
+          const sameTableAsPrev =
+            anchorBlock.kind === 'table_row' &&
+            prevContentBlock?.kind === 'table_row' &&
+            anchorBlock.nodeId.includes(':tbl:') &&
+            prevContentBlock.nodeId.includes(':tbl:') &&
+            anchorBlock.nodeId.replace(/:r:\d+$/, '') ===
+              prevContentBlock.nodeId.replace(/:r:\d+$/, '');
+
+          if (sameTableAsPrev) {
+            // Inside the same table: push cell content down by leading newlines
+            const anchorOp = opByNodeId.get(anchorBlock.nodeId);
+            const baseCells =
+              anchorOp?.action === 'replace' && anchorOp.repeatedRows?.[0]
+                ? anchorOp.repeatedRows[0]
+                : anchorBlock.cells || [anchorBlock.text];
+            const minLeadingInCells = baseCells.reduce((maxLead, c) => {
+              const m = c.match(/^(\n+)/);
+              return Math.max(maxLead, m ? m[1].length : 0);
+            }, 0);
+            const cellPadNeeded = Math.max(0, minLines - minLeadingInCells);
+            if (cellPadNeeded > 0) {
+              const padStr = '\n'.repeat(cellPadNeeded);
+              const paddedCells = baseCells.map((c) => (c.trim() ? `${padStr}${c.replace(/^\n+/, '')}` : c));
+              if (anchorOp) {
+                anchorOp.action = 'replace';
+                anchorOp.repeatedRows = [paddedCells];
+              } else {
+                operations.push({
+                  id: `mm-pad-${anchorBlock.nodeId}`,
+                  nodeId: anchorBlock.nodeId,
+                  xmlPart: anchorBlock.xmlPart,
+                  kind: anchorBlock.kind,
+                  role: 'counsel_signoff',
+                  action: 'replace',
+                  originalText: anchorBlock.text,
+                  repeatedRows: [paddedCells],
+                });
+              }
+            }
+          } else {
+            const blankParaXml = isOdt
+              ? '<text:p/>'
+              : '<w:p><w:pPr><w:spacing w:line="360" w:lineRule="auto" w:before="0" w:after="0"/></w:pPr></w:p>';
+            const spacerXml = blankParaXml.repeat(neededLines);
+
+            let insertAt = anchorBlock.start;
+            if (anchorBlock.kind === 'table_row') {
+              const tblTagName = isOdt ? 'table:table' : 'w:tbl';
+              const tblSpans = scanBalancedElements(bodyXml, new Set([tblTagName]));
+              const enclosingTbl = tblSpans.find(
+                (ts) => ts.start <= anchorBlock.start && ts.end >= anchorBlock.end
+              );
+              if (enclosingTbl) {
+                insertAt = enclosingTbl.start;
+              }
+            }
+            pushEdit(anchorBlock.xmlPart, insertAt, insertAt, spacerXml);
+          }
+        }
       }
     }
-
-    if ((effectiveText || '').trim().length > 0 || block.kind === 'table_row') {
-      survivingBodyCount++;
-    }
-    prevSurvivingEnd = block.trailingSpacerEnd ?? block.listItemEnd ?? block.end;
-    prevSurvivingBlockXml = block.rawXml;
-    prevSurvivingWasCourtHeading = isHeadingStart || op?.role === 'court_heading';
   }
 
   const odtPageBreakAutoStyles: string[] = [];
@@ -2986,7 +3114,19 @@ export async function cloneAndPatchTemplateArchive(
     if (!targetBlock) continue;
 
     if (op.action === 'keep') {
-      if (courtTitleBreakNodeIds.has(op.nodeId)) {
+      if (skipCourtTitlePageBreaks && !isOdt && targetBlock.kind !== 'table_row') {
+        if (
+          isCourtTitleStartText(targetBlock.text) &&
+          /<w:pageBreakBefore\b/i.test(targetBlock.rawXml)
+        ) {
+          pushEdit(
+            targetBlock.xmlPart,
+            targetBlock.start,
+            targetBlock.end,
+            stripDocxParagraphPageBreakBefore(targetBlock.rawXml)
+          );
+        }
+      } else if (courtTitleBreakNodeIds.has(op.nodeId)) {
         const brokenXml = isOdt
           ? applyOdtPageBreakStyle(targetBlock.rawXml, targetBlock.nodeId, targetBlock.styleName)
           : ensureDocxParagraphPageBreakBefore(targetBlock.rawXml);
@@ -3064,7 +3204,9 @@ export async function cloneAndPatchTemplateArchive(
         replacement = isOdt
           ? replaceOdtParagraphText(targetBlock.rawXml, textVal)
           : replaceDocxParagraphText(targetBlock.rawXml, textVal);
-        if (courtTitleBreakNodeIds.has(op.nodeId)) {
+        if (skipCourtTitlePageBreaks && !isOdt && isCourtTitleStartText(textVal)) {
+          replacement = stripDocxParagraphPageBreakBefore(replacement);
+        } else if (courtTitleBreakNodeIds.has(op.nodeId)) {
           replacement = isOdt
             ? applyOdtPageBreakStyle(replacement, targetBlock.nodeId, targetBlock.styleName)
             : ensureDocxParagraphPageBreakBefore(replacement);
@@ -3205,17 +3347,74 @@ export async function cloneAndPatchTemplateArchive(
       const reconciled = reconcileDocxBookmarks(patchedXml);
       patchedXml = reconciled.xml;
       bookmarkCleanupCount += reconciled.cleanedCount;
-    } else if (xmlPart === 'content.xml' && odtPageBreakAutoStyles.length > 0) {
-      if (/<\/office:automatic-styles>/.test(patchedXml)) {
-        patchedXml = patchedXml.replace(
-          '</office:automatic-styles>',
-          `${odtPageBreakAutoStyles.join('')}</office:automatic-styles>`
+
+      if (options?.enforceLineSpacing && xmlPart === 'word/document.xml') {
+        const lineSpacingVal = options.enforceLineSpacing;
+        const allP = scanBalancedElements(patchedXml, new Set(['w:p']));
+        const leafP = allP.filter(
+          (p) => !allP.some((o) => o !== p && p.start > o.start && p.end < o.end)
         );
-      } else {
-        patchedXml = patchedXml.replace(
-          '<office:body>',
-          `<office:automatic-styles>${odtPageBreakAutoStyles.join('')}</office:automatic-styles><office:body>`
-        );
+        for (let pi = leafP.length - 1; pi >= 0; pi--) {
+          const sp = leafP[pi];
+          const pSlice = patchedXml.slice(sp.start, sp.end);
+          const nextP = patchDocxParagraphFormat(pSlice, undefined, {
+            lineSpacing: lineSpacingVal,
+          });
+          patchedXml = patchedXml.slice(0, sp.start) + nextP + patchedXml.slice(sp.end);
+        }
+      }
+    } else if (xmlPart === 'content.xml') {
+      if (odtPageBreakAutoStyles.length > 0) {
+        if (/<\/office:automatic-styles>/.test(patchedXml)) {
+          patchedXml = patchedXml.replace(
+            '</office:automatic-styles>',
+            `${odtPageBreakAutoStyles.join('')}</office:automatic-styles>`
+          );
+        } else {
+          patchedXml = patchedXml.replace(
+            '<office:body>',
+            `<office:automatic-styles>${odtPageBreakAutoStyles.join('')}</office:automatic-styles><office:body>`
+          );
+        }
+      }
+      if (options?.enforceLineSpacing) {
+        const linePct = `${Math.round(options.enforceLineSpacing * 100)}%`;
+        const stSpans = scanBalancedElements(patchedXml, new Set(['style:style']));
+        for (let si = stSpans.length - 1; si >= 0; si--) {
+          const sp = stSpans[si];
+          if (!/style:family="paragraph"/.test(sp.attrs)) continue;
+          const patched = patchOdtStylePropertiesXml(
+            patchedXml.slice(sp.start, sp.end),
+            { lineSpacing: options.enforceLineSpacing }
+          );
+          patchedXml = patchedXml.slice(0, sp.start) + patched + patchedXml.slice(sp.end);
+        }
+        const stylesFileXml = await zip.file('styles.xml')?.async('string');
+        if (stylesFileXml) {
+          let nextStyles = stylesFileXml;
+          const defSpans = scanBalancedElements(nextStyles, new Set(['style:default-style']));
+          for (let di = defSpans.length - 1; di >= 0; di--) {
+            const sp = defSpans[di];
+            if (!/style:family="paragraph"/.test(sp.attrs)) continue;
+            const patched = patchOdtStylePropertiesXml(
+              nextStyles.slice(sp.start, sp.end),
+              { lineSpacing: options.enforceLineSpacing }
+            );
+            nextStyles = nextStyles.slice(0, sp.start) + patched + nextStyles.slice(sp.end);
+          }
+          const st2Spans = scanBalancedElements(nextStyles, new Set(['style:style']));
+          for (let si = st2Spans.length - 1; si >= 0; si--) {
+            const sp = st2Spans[si];
+            if (!/style:family="paragraph"/.test(sp.attrs)) continue;
+            const patched = patchOdtStylePropertiesXml(
+              nextStyles.slice(sp.start, sp.end),
+              { lineSpacing: options.enforceLineSpacing }
+            );
+            nextStyles = nextStyles.slice(0, sp.start) + patched + nextStyles.slice(sp.end);
+          }
+          void linePct;
+          zip.file('styles.xml', nextStyles);
+        }
       }
     }
 

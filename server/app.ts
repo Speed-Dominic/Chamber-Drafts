@@ -8,7 +8,12 @@ import {
   inspectTemplateArchive,
   type TemplateFormatEditPayload,
 } from './templateCloner.ts';
-import type { CloneEditOperation, TemplateSlotRole } from '../src/types/legal';
+import type {
+  CloneEditOperation,
+  MentionMemoFieldKey,
+  MentionMemoSlotMapping,
+  TemplateSlotRole,
+} from '../src/types/legal';
 
 const PERMANENT_AI_DRAFTING_RULES = `
 You are a senior legal drafting assistant in an Indian Advocate's Chamber practicing primarily before the High Court of Madhya Pradesh at Jabalpur (and Benches at Indore and Gwalior) and subordinate courts across Madhya Pradesh.
@@ -875,7 +880,15 @@ ${JSON.stringify(chunk)}
   });
 
   app.post('/api/template/clone-export', async (req, res) => {
-    const { archiveBase64, fileName, operations } = req.body || {};
+    const {
+      archiveBase64,
+      fileName,
+      operations,
+      skipCourtTitlePageBreaks,
+      enforceLineSpacing,
+      counselAnchorNodeId,
+      minBlankLinesBeforeCounsel,
+    } = req.body || {};
     if (!archiveBase64 || !fileName || !Array.isArray(operations)) {
       res.status(400).json({
         error: 'archiveBase64, fileName, and operations array are required.',
@@ -888,7 +901,18 @@ ${JSON.stringify(chunk)}
       const result = await cloneAndPatchTemplateArchive(
         buffer,
         String(fileName),
-        operations as CloneEditOperation[]
+        operations as CloneEditOperation[],
+        {
+          skipCourtTitlePageBreaks: Boolean(skipCourtTitlePageBreaks),
+          enforceLineSpacing:
+            typeof enforceLineSpacing === 'number' && enforceLineSpacing > 0
+              ? enforceLineSpacing
+              : undefined,
+          counselAnchorNodeId:
+            typeof counselAnchorNodeId === 'string' ? counselAnchorNodeId : undefined,
+          minBlankLinesBeforeCounsel:
+            typeof minBlankLinesBeforeCounsel === 'number' ? minBlankLinesBeforeCounsel : undefined,
+        }
       );
       res.json({
         clonedBase64: Buffer.from(result.clonedBytes).toString('base64'),
@@ -929,6 +953,527 @@ ${JSON.stringify(chunk)}
         err instanceof Error ? err.message : 'Unable to apply format/spacing edits to template archive.';
       console.error('Template format edit error:', message);
       res.status(500).json({ error: `Applying format edits failed: ${message}` });
+    }
+  });
+
+  app.post('/api/mention-memo/inspect', async (req, res) => {
+    const { archiveBase64, fileName, useAI } = req.body || {};
+    if (!archiveBase64 || !fileName) {
+      res.status(400).json({ error: 'archiveBase64 and fileName are required.' });
+      return;
+    }
+
+    try {
+      const buffer = Buffer.from(archiveBase64, 'base64');
+      const inspected = await inspectTemplateArchive(buffer, String(fileName));
+      const blueprint = inspected.blueprint;
+      const nodes = blueprint.nodes || [];
+
+      const detectMentionMemoFieldFromLabel = (
+        raw: string
+      ): MentionMemoFieldKey | undefined => {
+        const s = raw.toLowerCase();
+        if (/\{\{\s*court|\{\{\s*bench_name/i.test(s)) return 'court_bench';
+        if (/\{\{\s*(?:institution_no|instituition_no|filing_no)/i.test(s)) return 'institution_no';
+        if (/\{\{\s*(?:case_no|case_number)/i.test(s)) return 'case_number';
+        if (/\{\{\s*(?:proceeding|case_type)/i.test(s)) return 'proceeding_type';
+        if (/\{\{\s*(?:petitioner|applicant|appellant)/i.test(s)) return 'petitioner_name';
+        if (/\{\{\s*(?:respondent|non_applicant)/i.test(s)) return 'respondent_name';
+        if (/\{\{\s*cause_title/i.test(s)) return 'cause_title';
+        if (/\{\{\s*(?:office_default|default)/i.test(s)) return 'office_defaults';
+        if (/\{\{\s*(?:reason_for_posting|posting_reason)/i.test(s)) return 'reason_for_posting';
+        if (/\{\{\s*(?:prayed_posting_date|posting_date|prayed_date)/i.test(s)) return 'prayed_posting_date';
+        if (/\{\{\s*(?:court_room|court_no|bench)/i.test(s)) return 'bench_court_no';
+        if (/\{\{\s*(?:list|item_no|serial)/i.test(s)) return 'list_item_no';
+        if (/\{\{\s*(?:mention_date|today_date|date)/i.test(s)) return 'mention_date';
+        if (/\{\{\s*(?:urgency|reason|ground|purpose|subject)/i.test(s)) return 'urgency_reason';
+        if (/\{\{\s*counsel_block/i.test(s)) return 'counsel_block';
+        if (/\{\{\s*(?:advocate|counsel_name)/i.test(s)) return 'counsel_name';
+        if (/\{\{\s*(?:counsel_side|appearing_for|party_represented)/i.test(s)) return 'counsel_side';
+        if (/\{\{\s*(?:enrollment|mobile|phone|contact)/i.test(s)) return 'counsel_contact';
+        if (/\{\{\s*place/i.test(s)) return 'place';
+
+        // Exact user Mention Memo labels first (order matters!)
+        if (/\b(?:institui?tion\s*(?:no\.?|number)|filing\s*(?:no\.?|number))\b/i.test(s)) {
+          return 'institution_no';
+        }
+        if (/\b(?:office\s+pointed\s+out|any\s+default|office\s+default|defaults?\s*[:\-?])/i.test(s)) {
+          return 'office_defaults';
+        }
+        if (/\b(?:date\s+for\s+which\s+(?:the\s+)?posting\s+is\s+prayed|posting\s+(?:is\s+)?prayed|prayed\s+(?:posting\s+)?date|date\s+prayed)\b/i.test(s)) {
+          return 'prayed_posting_date';
+        }
+        if (/\b(?:reason\s+for\s+posting|purpose\s+of\s+posting|posting\s+reason)\b/i.test(s)) {
+          return 'reason_for_posting';
+        }
+        if (/\b(?:urgency|reason\s+for\s+mention|grounds?\s+for\s+mention|brief\s+reason|why\s+urgent)\b/i.test(s)) {
+          return 'urgency_reason';
+        }
+        if (/\b(?:court\s*(?:room|no\.?)|before\s+hon|hon'?ble\s+bench|bench\s*(?:no\.?)?)\b/i.test(s)) {
+          return 'bench_court_no';
+        }
+        if (/\b(?:item\s*no\.?|sl\.?\s*no\.?|serial\s*no\.?|cause\s*list|motion\s*list|list\s*type|listed\s*(?:at|on|in))\b/i.test(s)) {
+          return 'list_item_no';
+        }
+        if (/\b(?:case\s*no\.?|case\s*number|w\.?p\.?\s*no|m\.?cr\.?c\.?\s*no|cr\.?a\.?\s*no|cr\.?r\.?\s*no|c\.?r\.?\s*no|f\.?a\.?\s*no|s\.?a\.?\s*no|m\.?a\.?\s*no)\b/i.test(s)) {
+          return 'case_number';
+        }
+        if (/\b(?:nature\s+of\s+case|case\s+type|proceeding)\b/i.test(s)) {
+          return 'proceeding_type';
+        }
+        if (/\b(?:cause\s*title|parties|title\s+of\s+case)\b/i.test(s)) {
+          return 'cause_title';
+        }
+        if (/\b(?:petitioner|applicant|appellant|revisionist|plaintiff|complainant)\b/i.test(s) && !/\bcounsel\s+for\b/i.test(s)) {
+          return 'petitioner_name';
+        }
+        if (/\b(?:respondent|non[-\s]?applicant|defendant|opposite\s+party)\b/i.test(s) && !/\bcounsel\s+for\b/i.test(s)) {
+          return 'respondent_name';
+        }
+        if (/\b(?:mention(?:ing)?\s*date|dated|date\s+of\s+(?:mention|filing))\b|^date\s*[:\-–]?/i.test(s.trim())) {
+          return 'mention_date';
+        }
+        if (/(?:adv\.?\s*|advocate\s*)?shalom\s+benjamin\b/i.test(s)) {
+          return /\bcounsel\s+for\b/i.test(s) ? 'counsel_block' : 'counsel_name';
+        }
+        if (/\b(?:counsel\s+for|advocate\s+for|appearing\s+for)\b/i.test(s)) {
+          return 'counsel_side';
+        }
+        if (/\b(?:enrollment|enrol|bar\s+no|mobile|mob\.?|phone|contact|chamber)\b/i.test(s)) {
+          return 'counsel_contact';
+        }
+        if (/\b(?:counsel|advocate|name\s+of\s+counsel)\b/i.test(s)) {
+          return 'counsel_name';
+        }
+        if (/^place\b|\bplace\s*[:\-–]/i.test(s.trim())) {
+          return 'place';
+        }
+        return undefined;
+      };
+
+      const versusIdx = nodes.findIndex((n) =>
+        /^\s*(?:VERSUS|VS\.?|V\/S\.?)\s*$/i.test(n.text.trim())
+      );
+
+      let expectUrgencyBodyNext = false;
+
+      const slotMappings: MentionMemoSlotMapping[] = nodes.map((node, idx) => {
+        const trimmed = node.text.trim();
+        const base: MentionMemoSlotMapping = {
+          nodeId: node.nodeId,
+          xmlPart: node.xmlPart,
+          kind: node.kind,
+          originalText: node.text,
+          cells: node.cells,
+          action: 'keep',
+        };
+
+        if (!trimmed) return base;
+
+        // Constant static headings & 4th line ("Special Request by the Petitioner for urgently listing the case")
+        if (
+          /^\s*(?:MENTION\s+MEMO|MEMO\s+FOR\s+URGENT\s+HEARING|URGENT\s+MENTION\s+(?:MEMO|SLIP)|MEMO\s+OF\s+MENTIONING|VERSUS|VS\.?|V\/S\.?)\s*$/i.test(
+            trimmed
+          ) ||
+          /special\s+request\s+by\s+the\s+(?:petitioner|applicant|appellant).*urgently\s+listing/i.test(
+            trimmed
+          )
+        ) {
+          return { ...base, action: 'keep' };
+        }
+
+        // Table rows
+        if (node.kind === 'table_row' && node.cells && node.cells.length >= 2) {
+          const cells = node.cells;
+          const nonEmptyCols = cells
+            .map((c, ci) => ({ text: c.trim(), ci }))
+            .filter((c) => c.text.length > 0);
+
+          // Check for multi-cell footer / cause row (e.g. Left: "Date: ____" | Right: "Shalom Benjamin\nCounsel for ...")
+          const rightCellText = cells[cells.length - 1];
+          const hasCounselInRight = /\b(?:counsel\s+for|advocate|shalom\s+benjamin)\b/i.test(
+            rightCellText
+          );
+          const hasDateOrPlaceInLeft = /\b(?:date|place)\b/i.test(cells[0]);
+          if (hasCounselInRight && hasDateOrPlaceInLeft && cells.length >= 2) {
+            const rightHasBoth =
+              /\bcounsel\s+for\b/i.test(rightCellText) &&
+              (rightCellText.includes('\n') || /shalom\s+benjamin/i.test(rightCellText));
+            const rightField: MentionMemoFieldKey = rightHasBoth
+              ? 'counsel_block'
+              : /shalom\s+benjamin/i.test(rightCellText)
+                ? 'counsel_name'
+                : 'counsel_side';
+            const leftColon = cells[0].match(/^([A-Za-z\s]+[:\-–]\s*)/);
+            return {
+              ...base,
+              action: 'replace',
+              fieldKey: rightField,
+              targetCellIndex: cells.length - 1,
+              cellMappings: [
+                {
+                  cellIndex: 0,
+                  fieldKey: /^\s*place\b/i.test(cells[0]) ? 'place' : 'mention_date',
+                  prefixLabel: leftColon ? leftColon[1] : undefined,
+                },
+                {
+                  cellIndex: cells.length - 1,
+                  fieldKey: rightField,
+                },
+              ],
+            };
+          }
+
+          // Any cell explicitly containing sample counsel name "Shalom Benjamin"
+          const shalomCellIdx = cells.findIndex((c) => /shalom\s+benjamin/i.test(c));
+          if (shalomCellIdx !== -1) {
+            const cText = cells[shalomCellIdx];
+            return {
+              ...base,
+              action: 'replace',
+              fieldKey: /\bcounsel\s+for\b/i.test(cText) ? 'counsel_block' : 'counsel_name',
+              targetCellIndex: shalomCellIdx,
+            };
+          }
+
+          // Cause title row: [Petitioner Name, "...PETITIONER"]
+          if (
+            nonEmptyCols.length >= 2 &&
+            /\.{2,}\s*(?:PETITIONER|APPLICANT|APPELLANT|REVISIONIST)/i.test(
+              cells[cells.length - 1]
+            )
+          ) {
+            return {
+              ...base,
+              action: 'replace',
+              fieldKey: 'petitioner_name',
+              targetCellIndex: 0,
+            };
+          }
+          if (
+            nonEmptyCols.length >= 2 &&
+            /\.{2,}\s*(?:RESPONDENT|NON[-\s]?APPLICANT)/i.test(cells[cells.length - 1])
+          ) {
+            return {
+              ...base,
+              action: 'replace',
+              fieldKey: 'respondent_name',
+              targetCellIndex: 0,
+            };
+          }
+
+          // Label | Value (or S.No | Label | : | Value)
+          const valueIdx = cells.length - 1;
+          const labelCandidate = cells.slice(0, valueIdx).join(' ').trim();
+          const detectedKey =
+            detectMentionMemoFieldFromLabel(labelCandidate) ||
+            detectMentionMemoFieldFromLabel(cells[valueIdx]);
+
+          // Skip table header rows like "Particulars | Details"
+          if (
+            /^\s*(?:s\.?\s*no\.?|sl\.?\s*no\.?|particulars)\s*$/i.test(cells[0].trim()) &&
+            /^\s*(?:details|description|particulars|remarks)\s*$/i.test(cells[valueIdx].trim())
+          ) {
+            return { ...base, action: 'keep' };
+          }
+
+          if (detectedKey) {
+            return {
+              ...base,
+              action: 'replace',
+              fieldKey: detectedKey,
+              targetCellIndex: valueIdx,
+            };
+          }
+
+          // Blank/placeholder cell in table row
+          if (/^[\s_.\-\[\]]+$/.test(cells[valueIdx].trim()) || /\{\{/.test(cells[valueIdx])) {
+            return {
+              ...base,
+              action: 'replace',
+              fieldKey: 'custom',
+              targetCellIndex: valueIdx,
+              customLabel: labelCandidate.replace(/[:\-–]+$/, '').trim() || `Field ${idx + 1}`,
+            };
+          }
+
+          return base;
+        }
+
+        // Paragraph / Heading handling
+        if (expectUrgencyBodyNext) {
+          expectUrgencyBodyNext = false;
+          if (!/^(?:Place|Date|Counsel|Advocate|Dated)/i.test(trimmed)) {
+            return {
+              ...base,
+              action: 'replace',
+              fieldKey: 'urgency_reason',
+            };
+          }
+        }
+
+        // Court heading
+        if (
+          /IN\s+THE\s+HIGH\s+COURT\s+OF|IN\s+THE\s+COURT\s+OF/i.test(trimmed) ||
+          /^\s*(?:AT\s+(?:JABALPUR|INDORE|GWALIOR)|PRINCIPAL\s+SEAT|BENCH\s+AT)\b/i.test(trimmed)
+        ) {
+          if (/\bAT\s+(?:JABALPUR|INDORE|GWALIOR)\b/i.test(trimmed) || /IN\s+THE\s+COURT\s+OF/i.test(trimmed)) {
+            return { ...base, action: 'replace', fieldKey: 'court_bench' };
+          }
+          return { ...base, action: 'keep' };
+        }
+
+        // Pure heading for Urgency Reason followed by body paragraph
+        if (
+          /^(?:\d+\.?\s*)?(?:REASON|URGENCY|GROUNDS?\s+FOR\s+MENTION(?:ING)?|BRIEF\s+REASON|SUBJECT\s+MATTER)\s*:?\s*$/i.test(
+            trimmed
+          )
+        ) {
+          expectUrgencyBodyNext = true;
+          return { ...base, action: 'keep' };
+        }
+
+        // Cause title lines adjacent to VERSUS
+        if (versusIdx !== -1) {
+          if (idx === versusIdx - 1 || (idx === versusIdx - 2 && /^\.{2,}/.test(nodes[versusIdx - 1]?.text.trim() || ''))) {
+            return { ...base, action: 'replace', fieldKey: 'petitioner_name' };
+          }
+          if (idx === versusIdx + 1) {
+            return { ...base, action: 'replace', fieldKey: 'respondent_name' };
+          }
+        }
+
+        // Single-line "Petitioner Vs. Respondent"
+        if (/\s+(?:vs\.?|versus|v\/s\.?)\s+/i.test(trimmed) && trimmed.length < 180) {
+          return { ...base, action: 'replace', fieldKey: 'cause_title' };
+        }
+
+        // Tokenized line
+        if (/\{\{[A-Z0-9_]+\}\}/.test(trimmed)) {
+          const k = detectMentionMemoFieldFromLabel(trimmed) || 'custom';
+          return {
+            ...base,
+            action: 'replace',
+            fieldKey: k,
+            customLabel: k === 'custom' ? trimmed.slice(0, 40) : undefined,
+          };
+        }
+
+        // Label : Value inline pattern (handle both colon and question mark e.g. "Whether office pointed out any default(s):")
+        const labelMatch = trimmed.match(/^([A-Za-z0-9\s./()'&?,-]{2,64}?\s*[:\-–?])\s*(.*)$/);
+        if (labelMatch) {
+          const prefix = labelMatch[1];
+          const detected = detectMentionMemoFieldFromLabel(prefix) || detectMentionMemoFieldFromLabel(trimmed);
+          if (detected) {
+            return {
+              ...base,
+              action: 'replace',
+              fieldKey: detected,
+              prefixLabel: `${prefix} `,
+            };
+          }
+          if (/^[\s_.\-\[\]]+$/.test(labelMatch[2])) {
+            return {
+              ...base,
+              action: 'replace',
+              fieldKey: 'custom',
+              prefixLabel: `${prefix} `,
+              customLabel: prefix.replace(/[:\-–?]+$/, '').trim(),
+            };
+          }
+        }
+
+        // Combined Advocate Name + Counsel for ... in one paragraph
+        if (trimmed.includes('\n') && /\bcounsel\s+for\b/i.test(trimmed)) {
+          return { ...base, action: 'replace', fieldKey: 'counsel_block' };
+        }
+
+        // Direct role/keyword match without colon
+        if (/^\s*\.{0,6}\s*(?:COUNSEL|ADVOCATE)\s+FOR\b/i.test(trimmed)) {
+          return { ...base, action: 'replace', fieldKey: 'counsel_side' };
+        }
+
+        // Line immediately preceding "Counsel for ..." is the Advocate Name
+        const nextTrimmed = nodes[idx + 1]?.text.trim() || '';
+        if (/^\s*\.{0,6}\s*(?:COUNSEL|ADVOCATE)\s+FOR\b/i.test(nextTrimmed)) {
+          return { ...base, action: 'replace', fieldKey: 'counsel_name' };
+        }
+
+        const directKey = detectMentionMemoFieldFromLabel(trimmed);
+        if (directKey) {
+          return { ...base, action: 'replace', fieldKey: directKey };
+        }
+
+        return base;
+      });
+
+      // Optional Cloud AI refinement for tricky custom Mention Memo layouts
+      const ai = useAI !== false ? createGeminiClient(req) : null;
+      if (ai && nodes.length > 0 && nodes.length <= 120) {
+        try {
+          const validKeys: MentionMemoFieldKey[] = [
+            'court_bench',
+            'proceeding_type',
+            'institution_no',
+            'case_number',
+            'petitioner_name',
+            'respondent_name',
+            'cause_title',
+            'office_defaults',
+            'reason_for_posting',
+            'urgency_reason',
+            'prayed_posting_date',
+            'bench_court_no',
+            'list_item_no',
+            'mention_date',
+            'counsel_name',
+            'counsel_side',
+            'counsel_block',
+            'counsel_contact',
+            'place',
+            'custom',
+          ];
+          const validKeySet = new Set<string>(validKeys);
+          const outline = slotMappings.map((m) => ({
+            nodeId: m.nodeId,
+            kind: m.kind,
+            text: m.originalText.slice(0, 220),
+            cells: m.cells,
+            currentAction: m.action,
+            currentFieldKey: m.fieldKey || null,
+          }));
+
+          const aiResp = await ai.models.generateContent({
+            model: 'gemini-4-hydrogen',
+            contents: `Analyze this uploaded single-page Mention Memo (.docx/.odt) structure and map each block to whether it should stay "keep" verbatim (static titles/headings/boilerplate such as "MENTION MEMO", "Special Request by the Petitioner for urgently listing the case", "VERSUS") or "replace" with a dynamic Mention Memo field.\n\nBLOCKS:\n${JSON.stringify(outline)}`,
+            config: {
+              systemInstruction:
+                'You are inspecting an Indian High Court / District Court single-page Mention Memo template. Keep static headings ("MENTION MEMO", "Special Request by the Petitioner for urgently listing the case", "VERSUS") as action "keep". Map variable slots accurately: Institution No. -> institution_no; Whether office pointed out any default(s) -> office_defaults; Reason for Posting -> reason_for_posting; Urgency -> urgency_reason; Date for which posting is prayed -> prayed_posting_date; Today Date -> mention_date; Advocate name (including "Shalom Benjamin" in any casing) -> counsel_name; Counsel for Applicant/Appellant/Respondent -> counsel_side (or counsel_block if both advocate name and counsel line are in the same block/cell). For label:value paragraphs, set prefixLabel to exact label plus space. For table rows, set targetCellIndex.',
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    nodeId: { type: Type.STRING },
+                    action: { type: Type.STRING, enum: ['keep', 'replace'] },
+                    fieldKey: { type: Type.STRING, enum: validKeys },
+                    targetCellIndex: { type: Type.INTEGER },
+                    prefixLabel: { type: Type.STRING },
+                  },
+                  required: ['nodeId', 'action'],
+                },
+              },
+            },
+          });
+
+          const parsed = JSON.parse((aiResp.text ?? '[]').trim()) as Array<{
+            nodeId?: string;
+            action?: 'keep' | 'replace';
+            fieldKey?: string;
+            targetCellIndex?: number;
+            prefixLabel?: string;
+          }>;
+          const aiMap = new Map(parsed.filter((p) => p.nodeId).map((p) => [p.nodeId!, p]));
+          for (let i = 0; i < slotMappings.length; i++) {
+            const m = slotMappings[i];
+            const aiItem = aiMap.get(m.nodeId);
+            if (!aiItem) continue;
+            // Preserve deterministic multi-cell footer mapping if already detected
+            if (m.cellMappings && m.cellMappings.length > 1) continue;
+            if (aiItem.action === 'keep') {
+              slotMappings[i] = {
+                nodeId: m.nodeId,
+                xmlPart: m.xmlPart,
+                kind: m.kind,
+                originalText: m.originalText,
+                cells: m.cells,
+                action: 'keep',
+              };
+            } else if (aiItem.action === 'replace' && aiItem.fieldKey && validKeySet.has(aiItem.fieldKey)) {
+              const safeCellIdx =
+                m.kind === 'table_row' && m.cells && m.cells.length > 0
+                  ? Math.max(
+                      0,
+                      Math.min(
+                        m.cells.length - 1,
+                        typeof aiItem.targetCellIndex === 'number'
+                          ? aiItem.targetCellIndex
+                          : m.targetCellIndex ?? m.cells.length - 1
+                      )
+                    )
+                  : undefined;
+              slotMappings[i] = {
+                ...m,
+                action: 'replace',
+                fieldKey: aiItem.fieldKey as MentionMemoFieldKey,
+                targetCellIndex: safeCellIdx,
+                prefixLabel:
+                  typeof aiItem.prefixLabel === 'string' && aiItem.prefixLabel.trim()
+                    ? aiItem.prefixLabel
+                    : m.prefixLabel,
+              };
+            }
+          }
+        } catch (aiErr) {
+          console.warn('AI mention memo mapping fallback to deterministic:', aiErr);
+        }
+      }
+
+      res.json({
+        archiveFormat: inspected.archiveFormat,
+        blueprint,
+        extractedText: inspected.extractedText,
+        slotMappings,
+      });
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error ? err.message : 'Unable to inspect Mention Memo template archive.';
+      res.status(400).json({ error: message });
+    }
+  });
+
+  app.post('/api/mention-memo/polish-urgency', async (req, res) => {
+    const ai = createGeminiClient(req);
+    if (!ai) {
+      res.status(503).json({
+        error:
+          'Cloud AI key is not configured. Add your Gemini API key in Customize Chamber → AI Engine & API Setup, or edit the urgency note directly.',
+      });
+      return;
+    }
+
+    const payload = req.body || {};
+    const rawReason = String(payload.urgencyReason || '').trim();
+    if (!rawReason) {
+      res.status(400).json({ error: 'Enter a brief urgency reason first to polish it.' });
+      return;
+    }
+
+    try {
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: `Rewrite the following Mention Memo urgency reason into crisp, respectful, 2-4 line High Court of Madhya Pradesh mentioning prose suitable for a single-page Mention Memo.\n\nCourt: ${payload.court || 'High Court of Madhya Pradesh'}\nCase Type & No.: ${payload.proceedingType || 'Petition'} ${payload.caseNumber || ''}\nRaw Urgency Note: ${rawReason}\n\nSTRICT RULES: Preserve every supplied date, custody period, or fact verbatim. Do NOT invent any new facts, dates, or citations. Keep it concise so the Mention Memo fits on ONE page.`,
+        config: {
+          systemInstruction: PERMANENT_AI_DRAFTING_RULES,
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              polishedUrgency: { type: Type.STRING },
+            },
+            required: ['polishedUrgency'],
+          },
+        },
+      });
+      const parsed = JSON.parse((response.text ?? '{}').trim());
+      res.json({
+        polishedUrgency: String(parsed.polishedUrgency || rawReason).trim(),
+      });
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error ? err.message : 'Unable to polish Mention Memo urgency reason.';
+      res.status(502).json({ error: message });
     }
   });
 
