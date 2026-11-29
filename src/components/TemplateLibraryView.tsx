@@ -775,90 +775,97 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
       {activeTab === 'builder' && (
         <form onSubmit={handleSaveBuilderTemplate} className="space-y-4">
           {/* Template Association Strip */}
-          <div className="bg-white dark:bg-[#07090D] border border-slate-200 dark:border-[#1E2533] rounded-xl p-4 grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
-            <div className="md:col-span-3">
-              <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                Format / Template Name
-              </label>
-              <input
-                type="text"
-                required
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g., MP High Court Regular Bail Format"
-                className="w-full px-3 py-1.5 text-xs border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
-              />
+          <div className="bg-white dark:bg-[#07090D] border border-slate-200 dark:border-[#1E2533] rounded-xl p-4 space-y-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
+              <div className="lg:col-span-4">
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  Format / Template Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="e.g., MP High Court Regular Bail Format"
+                  className="w-full h-9 px-3 text-xs border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
+                />
+              </div>
+
+              <div className="lg:col-span-3">
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  Proceeding Category / Type
+                </label>
+                <select
+                  value={proceedingTypeId}
+                  onChange={(e) => setProceedingTypeId(e.target.value)}
+                  className="w-full h-9 px-2.5 text-xs border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100"
+                >
+                  {proceedings.map((cat) => (
+                    <optgroup key={cat.id} label={cat.name}>
+                      {cat.items.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+              </div>
+
+              <div className="lg:col-span-3">
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  Court
+                </label>
+                <select
+                  value={court}
+                  onChange={(e) => setCourt(e.target.value)}
+                  className="w-full h-9 px-2.5 text-xs border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100"
+                >
+                  {MADHYA_PRADESH_COURTS.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="lg:col-span-2">
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  Language
+                </label>
+                <select
+                  value={language}
+                  onChange={(e) => setLanguage(e.target.value as DraftLanguage)}
+                  className="w-full h-9 px-2.5 text-xs border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100"
+                >
+                  <option value="English">English</option>
+                  <option value="Hindi">Hindi</option>
+                </select>
+              </div>
             </div>
 
-            <div className="md:col-span-3">
-              <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                Proceeding Category / Type
-              </label>
-              <select
-                value={proceedingTypeId}
-                onChange={(e) => setProceedingTypeId(e.target.value)}
-                className="w-full px-2.5 py-1.5 text-xs border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100"
-              >
-                {proceedings.map((cat) => (
-                  <optgroup key={cat.id} label={cat.name}>
-                    {cat.items.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
-            </div>
-
-            <div className="md:col-span-3">
-              <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                Court
-              </label>
-              <select
-                value={court}
-                onChange={(e) => setCourt(e.target.value)}
-                className="w-full px-2.5 py-1.5 text-xs border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100"
-              >
-                {MADHYA_PRADESH_COURTS.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="md:col-span-1">
-              <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                Language
-              </label>
-              <select
-                value={language}
-                onChange={(e) => setLanguage(e.target.value as DraftLanguage)}
-                className="w-full px-2 py-1.5 text-xs border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100"
-              >
-                <option value="English">English</option>
-                <option value="Hindi">Hindi</option>
-              </select>
-            </div>
-
-            <div className="md:col-span-2 flex items-center gap-2">
-              <button
-                type="submit"
-                className="flex-1 py-1.5 px-3 text-xs font-medium bg-[#0A1628] dark:bg-[#C59B43] hover:bg-[#132644] dark:hover:bg-[#D4AE5D] text-white dark:text-black rounded-lg flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors"
-              >
-                <Save className="w-3.5 h-3.5" />
-                Save Format
-              </button>
-              <button
-                type="button"
-                onClick={handleTestExportDocx}
-                title="Download .docx preview to open in LibreOffice Writer"
-                className="py-1.5 px-2.5 text-xs font-medium border border-slate-300 dark:border-[#232B3A] bg-white dark:bg-[#0D1119] hover:bg-slate-50 dark:hover:bg-[#131926] text-slate-700 dark:text-slate-200 rounded-lg flex items-center gap-1 whitespace-nowrap transition-colors"
-              >
-                <Download className="w-3.5 h-3.5" />
-                .docx
-              </button>
+            <div className="pt-3 border-t border-slate-100 dark:border-[#1A202C] flex flex-wrap items-center justify-between gap-3">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Save this multi-part blueprint to your Chamber Formats or export a preview directly as a Word document.
+              </p>
+              <div className="flex items-center gap-2.5 ml-auto shrink-0">
+                <button
+                  type="button"
+                  onClick={handleTestExportDocx}
+                  title="Download .docx preview to open in LibreOffice Writer"
+                  className="h-9 px-3.5 text-xs font-medium border border-slate-300 dark:border-[#232B3A] bg-white dark:bg-[#0D1119] hover:bg-slate-50 dark:hover:bg-[#131926] text-slate-700 dark:text-slate-200 rounded-lg inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download .docx</span>
+                </button>
+                <button
+                  type="submit"
+                  className="h-9 px-4 text-xs font-medium bg-[#0A1628] dark:bg-[#C59B43] hover:bg-[#132644] dark:hover:bg-[#D4AE5D] text-white dark:text-black rounded-lg inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>Save Format</span>
+                </button>
+              </div>
             </div>
           </div>
 
