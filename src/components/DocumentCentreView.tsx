@@ -213,12 +213,12 @@ export const DocumentCentreView: React.FC<DocumentCentreViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Header & Filters */}
-      <section className="bg-white border border-slate-200 rounded-lg p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <section className="bg-white dark:bg-[#07090D] border border-slate-200 dark:border-[#1E2533] rounded-xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-semibold text-[#0A1628]">
+          <h2 className="text-lg font-semibold text-[#0A1628] dark:text-slate-100">
             Document Centre &amp; Matter-Wise Folders
           </h2>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
             All saved drafts, Microsoft Word (.docx), and offline PDF documents organized privately per matter.
           </p>
         </div>
@@ -229,19 +229,19 @@ export const DocumentCentreView: React.FC<DocumentCentreViewProps> = ({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search files or matters..."
-            className="px-3 py-2 text-sm border border-slate-300 rounded-md w-56 focus:outline-none focus:border-[#0A1628]"
+            className="px-3 py-2 text-sm border border-slate-300 dark:border-[#232B3A] rounded-lg w-56 bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-[#0A1628] dark:focus:border-[#C59B43]"
           />
 
-          <div className="flex items-center p-1 bg-slate-100 rounded-md">
+          <div className="flex items-center p-1 bg-slate-100 dark:bg-[#0D1119] border border-transparent dark:border-[#1E2533] rounded-lg">
             {(['ALL', 'DOCX', 'ODT', 'PDF'] as const).map((fmt) => (
               <button
                 key={fmt}
                 type="button"
                 onClick={() => setFormatFilter(fmt)}
-                className={`px-3 py-1 text-xs font-medium rounded transition-colors ${
+                className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
                   formatFilter === fmt
-                    ? 'bg-white text-[#0A1628] shadow-sm'
-                    : 'text-slate-600 hover:text-[#0A1628]'
+                    ? 'bg-white dark:bg-[#161D2B] text-[#0A1628] dark:text-slate-100 shadow-sm'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-[#0A1628] dark:hover:text-slate-200'
                 }`}
               >
                 {fmt}
@@ -253,8 +253,8 @@ export const DocumentCentreView: React.FC<DocumentCentreViewProps> = ({
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Matter Folders Sidebar (4 cols) */}
-        <section className="lg:col-span-4 bg-white border border-slate-200 rounded-lg divide-y divide-slate-100">
-          <div className="px-5 py-3.5 font-semibold text-sm text-[#0A1628]">
+        <section className="lg:col-span-4 bg-white dark:bg-[#07090D] border border-slate-200 dark:border-[#1E2533] rounded-xl divide-y divide-slate-100 dark:divide-[#161B26] overflow-hidden">
+          <div className="px-5 py-3.5 font-semibold text-sm text-[#0A1628] dark:text-slate-100">
             Matter-Wise Local Folders
           </div>
           <button
@@ -262,15 +262,15 @@ export const DocumentCentreView: React.FC<DocumentCentreViewProps> = ({
             onClick={() => setSelectedFolder('ALL')}
             className={`w-full px-5 py-3 text-left flex items-center justify-between text-xs transition-colors ${
               selectedFolder === 'ALL'
-                ? 'bg-slate-50 font-semibold text-[#0A1628]'
-                : 'text-slate-700 hover:bg-slate-50/70'
+                ? 'bg-slate-50 dark:bg-[#0D1119] font-semibold text-[#0A1628] dark:text-slate-100'
+                : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50/70 dark:hover:bg-[#0B0E14]'
             }`}
           >
             <span className="flex items-center gap-2">
-              <Folder className="w-4 h-4 text-[#B4882E]" />
+              <Folder className="w-4 h-4 text-[#B4882E] dark:text-[#C59B43]" />
               All Matter Folders
             </span>
-            <span className="font-mono-tabular text-slate-500">{documents.length}</span>
+            <span className="font-mono-tabular text-slate-500 dark:text-slate-400">{documents.length}</span>
           </button>
           {folders.map((folder) => (
             <button
@@ -279,20 +279,20 @@ export const DocumentCentreView: React.FC<DocumentCentreViewProps> = ({
               onClick={() => setSelectedFolder(folder.folderPath)}
               className={`w-full px-5 py-3 text-left flex items-center justify-between gap-2 text-xs transition-colors ${
                 selectedFolder === folder.folderPath
-                  ? 'bg-slate-50 font-semibold text-[#0A1628]'
-                  : 'text-slate-700 hover:bg-slate-50/70'
+                  ? 'bg-slate-50 dark:bg-[#0D1119] font-semibold text-[#0A1628] dark:text-slate-100'
+                  : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50/70 dark:hover:bg-[#0B0E14]'
               }`}
             >
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <Folder className="w-4 h-4 text-[#B4882E] shrink-0" />
+                  <Folder className="w-4 h-4 text-[#B4882E] dark:text-[#C59B43] shrink-0" />
                   <span className="truncate">{folder.matterTitle}</span>
                 </div>
-                <div className="text-[11px] font-mono-tabular text-slate-400 pl-6 truncate">
+                <div className="text-[11px] font-mono-tabular text-slate-400 dark:text-slate-500 pl-6 truncate">
                   {folder.folderPath}
                 </div>
               </div>
-              <span className="font-mono-tabular text-slate-500 shrink-0">{folder.count}</span>
+              <span className="font-mono-tabular text-slate-500 dark:text-slate-400 shrink-0">{folder.count}</span>
             </button>
           ))}
         </section>
@@ -300,33 +300,33 @@ export const DocumentCentreView: React.FC<DocumentCentreViewProps> = ({
         {/* Generated Files + Saved Drafts (8 cols) */}
         <div className="lg:col-span-8 space-y-6">
           {/* Generated DOCX / PDF Table */}
-          <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-[#0A1628]">
+          <section className="bg-white dark:bg-[#07090D] border border-slate-200 dark:border-[#1E2533] rounded-xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 dark:border-[#1E2533] flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-[#0A1628] dark:text-slate-100">
                 Generated Court Documents ({filteredDocs.length})
               </h3>
-              <span className="text-xs text-slate-500">Offline DOCX &amp; PDF Vault</span>
+              <span className="text-xs text-slate-500 dark:text-slate-400">Offline DOCX &amp; PDF Vault</span>
             </div>
 
             {filteredDocs.length === 0 ? (
-              <div className="p-6 text-sm text-slate-500">
+              <div className="p-6 text-sm text-slate-500 dark:text-slate-400">
                 No documents match the current folder or format filter. Export a draft below or from Drafting Studio.
               </div>
             ) : (
-              <div className="divide-y divide-slate-100">
+              <div className="divide-y divide-slate-100 dark:divide-[#161B26]">
                 {filteredDocs.map((doc) => (
                   <div
                     key={doc.id}
-                    className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/60"
+                    className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/60 dark:hover:bg-[#0D1119] transition-colors"
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <FileText className="w-4 h-4 text-[#0A1628] shrink-0" />
-                        <span className="text-sm font-semibold text-[#0A1628] truncate">
+                        <FileText className="w-4 h-4 text-[#0A1628] dark:text-[#C59B43] shrink-0" />
+                        <span className="text-sm font-semibold text-[#0A1628] dark:text-slate-100 truncate">
                           {doc.fileName}
                         </span>
                       </div>
-                      <div className="text-xs text-slate-500 mt-1 pl-6">
+                      <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 pl-6">
                         <span>{doc.format}</span>
                         <span aria-hidden="true"> · </span>
                         <span className="font-mono-tabular">
@@ -336,8 +336,8 @@ export const DocumentCentreView: React.FC<DocumentCentreViewProps> = ({
                         <span
                           className={
                             doc.approvalStatus === 'Advocate Approved'
-                              ? 'text-emerald-700 font-medium'
-                              : 'text-amber-700 font-medium'
+                              ? 'text-emerald-700 dark:text-emerald-400 font-medium'
+                              : 'text-amber-700 dark:text-amber-400 font-medium'
                           }
                         >
                           {doc.approvalStatus}
@@ -351,7 +351,7 @@ export const DocumentCentreView: React.FC<DocumentCentreViewProps> = ({
                       <button
                         type="button"
                         onClick={() => handlePreview(doc)}
-                        className="px-2.5 py-1.5 text-xs font-medium border border-slate-300 rounded hover:bg-slate-50 flex items-center gap-1"
+                        className="px-2.5 py-1.5 text-xs font-medium border border-slate-300 dark:border-[#232B3A] rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#131926] flex items-center gap-1 transition-colors"
                       >
                         <Eye className="w-3.5 h-3.5" />
                         Preview
@@ -359,7 +359,7 @@ export const DocumentCentreView: React.FC<DocumentCentreViewProps> = ({
                       <button
                         type="button"
                         onClick={() => handleDownload(doc)}
-                        className="px-3 py-1.5 text-xs font-medium bg-[#0A1628] text-white rounded hover:bg-[#132644] flex items-center gap-1"
+                        className="px-3 py-1.5 text-xs font-medium bg-[#0A1628] dark:bg-[#C59B43] text-white dark:text-black rounded-lg hover:bg-[#132644] dark:hover:bg-[#D4AE5D] flex items-center gap-1 transition-colors"
                       >
                         <Download className="w-3.5 h-3.5" />
                         Download
@@ -372,40 +372,40 @@ export const DocumentCentreView: React.FC<DocumentCentreViewProps> = ({
           </section>
 
           {/* Saved Drafts Ready for Review / Export */}
-          <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+          <section className="bg-white dark:bg-[#07090D] border border-slate-200 dark:border-[#1E2533] rounded-xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 dark:border-[#1E2533] flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <ScrollText className="w-4 h-4 text-[#B4882E]" />
-                <h3 className="text-sm font-semibold text-[#0A1628]">
+                <ScrollText className="w-4 h-4 text-[#B4882E] dark:text-[#C59B43]" />
+                <h3 className="text-sm font-semibold text-[#0A1628] dark:text-slate-100">
                   Saved Matter Drafts ({drafts.length})
                 </h3>
               </div>
-              <span className="text-xs text-slate-500">
+              <span className="text-xs text-slate-500 dark:text-slate-400">
                 {cases.length} total case files
               </span>
             </div>
             {drafts.length === 0 ? (
-              <div className="p-6 text-sm text-slate-500">
+              <div className="p-6 text-sm text-slate-500 dark:text-slate-400">
                 No saved drafts yet. Compile or edit a petition in Drafting Studio to save it here.
               </div>
             ) : (
-            <div className="divide-y divide-slate-100">
+            <div className="divide-y divide-slate-100 dark:divide-[#161B26]">
               {drafts.map((draft) => (
                 <div
                   key={draft.id}
-                  className="px-5 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3"
+                  className="px-5 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3 hover:bg-slate-50/60 dark:hover:bg-[#0D1119] transition-colors"
                 >
                   <div className="min-w-0">
-                    <div className="text-sm font-semibold text-[#0A1628] truncate">
+                    <div className="text-sm font-semibold text-[#0A1628] dark:text-slate-100 truncate">
                       {draft.matterTitle}
                     </div>
-                    <div className="text-xs text-slate-500 mt-0.5">
+                    <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                       {draft.proceedingName} · v<span className="font-mono-tabular">{draft.version}</span> ·{' '}
                       <span
                         className={
                           draft.approvalStatus === 'Advocate Approved'
-                            ? 'text-emerald-700 font-medium'
-                            : 'text-amber-700 font-medium'
+                            ? 'text-emerald-700 dark:text-emerald-400 font-medium'
+                            : 'text-amber-700 dark:text-amber-400 font-medium'
                         }
                       >
                         {draft.approvalStatus}
@@ -417,7 +417,7 @@ export const DocumentCentreView: React.FC<DocumentCentreViewProps> = ({
                       <button
                         type="button"
                         onClick={() => handleApproveDraftFromCentre(draft)}
-                        className="px-2.5 py-1.5 text-xs font-medium border border-emerald-300 text-emerald-800 bg-emerald-50 rounded flex items-center gap-1"
+                        className="px-2.5 py-1.5 text-xs font-medium border border-emerald-300 dark:border-emerald-900/60 text-emerald-800 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/35 rounded-lg flex items-center gap-1"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         Approve
@@ -426,14 +426,14 @@ export const DocumentCentreView: React.FC<DocumentCentreViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onOpenCaseInStudio(draft.matterId, draft.id)}
-                      className="px-2.5 py-1.5 text-xs font-medium border border-slate-300 rounded hover:bg-slate-50"
+                      className="px-2.5 py-1.5 text-xs font-medium border border-slate-300 dark:border-[#232B3A] rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#131926]"
                     >
                       Edit Draft
                     </button>
                     <button
                       type="button"
                       onClick={() => handleQuickExportFromDraft(draft, 'DOCX')}
-                      className="px-2.5 py-1.5 text-xs font-medium bg-[#0A1628] text-white rounded"
+                      className="px-2.5 py-1.5 text-xs font-medium bg-[#0A1628] dark:bg-[#C59B43] text-white dark:text-black rounded-lg hover:bg-[#132644] dark:hover:bg-[#D4AE5D]"
                     >
                       {draft.clonedArchiveBase64
                         ? draft.clonedArchiveFormat === 'odt'
@@ -444,7 +444,7 @@ export const DocumentCentreView: React.FC<DocumentCentreViewProps> = ({
                     <button
                       type="button"
                       onClick={() => handleQuickExportFromDraft(draft, 'PDF')}
-                      className="px-2.5 py-1.5 text-xs font-medium border border-[#0A1628] text-[#0A1628] rounded"
+                      className="px-2.5 py-1.5 text-xs font-medium border border-[#0A1628] dark:border-[#C59B43]/60 text-[#0A1628] dark:text-[#C59B43] rounded-lg hover:bg-slate-50 dark:hover:bg-[#111622]"
                     >
                       PDF
                     </button>
@@ -459,14 +459,14 @@ export const DocumentCentreView: React.FC<DocumentCentreViewProps> = ({
 
       {/* Document Preview Modal */}
       {previewDoc && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-lg max-w-4xl w-full max-h-[92vh] flex flex-col">
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 dark:bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-[#07090D] border border-slate-200 dark:border-[#232B3A] rounded-xl max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-200 dark:border-[#1E2533] flex items-center justify-between gap-4">
               <div className="min-w-0">
-                <h3 className="text-base font-semibold text-[#0A1628] truncate">
+                <h3 className="text-base font-semibold text-[#0A1628] dark:text-slate-100 truncate">
                   {previewDoc.fileName}
                 </h3>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   {previewDoc.folderPath} · {previewDoc.format} · {previewDoc.approvalStatus}
                 </p>
               </div>
@@ -474,7 +474,7 @@ export const DocumentCentreView: React.FC<DocumentCentreViewProps> = ({
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="px-3 py-1.5 text-xs font-medium border border-slate-300 rounded flex items-center gap-1"
+                  className="px-3 py-1.5 text-xs font-medium border border-slate-300 dark:border-[#232B3A] rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#131926] flex items-center gap-1"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   Print
@@ -482,7 +482,7 @@ export const DocumentCentreView: React.FC<DocumentCentreViewProps> = ({
                 <button
                   type="button"
                   onClick={() => handleDownload(previewDoc)}
-                  className="px-3 py-1.5 text-xs font-medium bg-[#0A1628] text-white rounded flex items-center gap-1"
+                  className="px-3 py-1.5 text-xs font-medium bg-[#0A1628] dark:bg-[#C59B43] text-white dark:text-black rounded-lg flex items-center gap-1"
                 >
                   <Download className="w-3.5 h-3.5" />
                   Download {previewDoc.format}
@@ -490,23 +490,23 @@ export const DocumentCentreView: React.FC<DocumentCentreViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onSetPreviewDoc(null)}
-                  className="p-1 text-slate-400 hover:text-slate-700"
+                  className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-lg"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
             </div>
-            <div className="p-6 bg-slate-100 overflow-y-auto flex-1">
+            <div className="p-6 bg-slate-100 dark:bg-[#05070A] overflow-y-auto flex-1">
               {previewDoc.htmlPreview ? (
                 <div
                   id="printable-court-document"
-                  className="court-sheet bg-white max-w-[210mm] mx-auto px-14 py-12 border border-slate-300 shadow-sm text-[15px]"
+                  className="court-sheet bg-white text-[#111827] max-w-[210mm] mx-auto px-14 py-12 border border-slate-300 shadow-sm text-[15px]"
                   dangerouslySetInnerHTML={{ __html: previewDoc.htmlPreview }}
                 />
               ) : (
                 <div
                   id="printable-court-document"
-                  className="court-sheet bg-white max-w-[210mm] mx-auto px-14 py-12 border border-slate-300 shadow-sm whitespace-pre-wrap text-[15px]"
+                  className="court-sheet bg-white text-[#111827] max-w-[210mm] mx-auto px-14 py-12 border border-slate-300 shadow-sm whitespace-pre-wrap text-[15px]"
                 >
                   {previewDoc.textPreview}
                 </div>

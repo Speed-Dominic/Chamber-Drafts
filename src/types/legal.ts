@@ -35,6 +35,7 @@ export interface AnnexureItem {
   attachmentBase64?: string;
   attachmentPageCount?: number;
   includeSeparatorSheet?: boolean;
+  isOriginal?: boolean;
 }
 
 export interface PartyMember {
@@ -305,8 +306,10 @@ export type TemplateSlotRole =
   | 'statutory_provisions'
   | 'standard_cause_title_petitioner'
   | 'standard_cause_title_respondent'
+  | 'cause_title_repeat'
   | 'elaborate_petitioner'
   | 'elaborate_respondent'
+  | 'particulars_of_cause'
   | 'chronology_heading'
   | 'chronology_row'
   | 'brief_heading'
@@ -402,6 +405,7 @@ export interface TemplateBlueprintNode {
   kind: 'paragraph' | 'heading' | 'table_row';
   text: string;
   cells?: string[];
+  cellHasNumPr?: boolean[];
   styleName?: string;
   isListItem?: boolean;
   numberingPrefix?: string;
@@ -670,6 +674,9 @@ export interface SecuritySettings {
   redactBeforeCloudAI: boolean;
   requireManualCloudConfirmation: boolean;
   lastBackupAt?: string;
+  theme?: 'light' | 'amoled';
+  uiCompactDensity?: boolean;
+  customGeminiApiKey?: string;
 }
 
 export interface RedactionReport {

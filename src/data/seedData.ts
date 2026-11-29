@@ -265,6 +265,8 @@ export const DEFAULT_SECURITY_SETTINGS: SecuritySettings = {
   lockEnabled: false,
   redactBeforeCloudAI: true,
   requireManualCloudConfirmation: true,
+  theme: 'light',
+  uiCompactDensity: false,
 };
 
 export const SAMPLE_CASES: CaseMatter[] = [

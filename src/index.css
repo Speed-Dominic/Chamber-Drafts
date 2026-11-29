@@ -1,17 +1,66 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   :root {
     --font-sans: "Plus Jakarta Sans", "Noto Sans Devanagari", system-ui, -apple-system, sans-serif;
     --font-serif: "Cormorant Garamond", "Noto Sans Devanagari", Georgia, serif;
     --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+    color-scheme: light;
+  }
+
+  .dark {
+    color-scheme: dark;
   }
 
   body {
     font-family: var(--font-sans);
     background-color: #F6F7F9;
     color: #0F172A;
+    transition: background-color 150ms cubic-bezier(0.16, 1, 0.3, 1), color 150ms cubic-bezier(0.16, 1, 0.3, 1);
   }
+
+  .dark body {
+    background-color: #000000;
+    color: #F1F5F9;
+  }
+
+  /* Optical legibility & focus ring polish */
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  a:focus-visible {
+    outline: 2px solid #C59B43;
+    outline-offset: 2px;
+  }
+}
+
+/* Custom subtle scrollbars for Light & AMOLED Obsidian */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.28);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.48);
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: #1E2634;
+}
+
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: #2F3B4F;
 }
 
 .font-serif-legal {
@@ -27,11 +76,12 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Court Pleading Preview Sheet */
+/* Court Pleading Preview Sheet (always renders as crisp white judicial paper) */
 .court-sheet {
   font-family: "Times New Roman", "Liberation Serif", "Noto Sans Devanagari", Georgia, serif;
   line-height: 1.5;
   color: #111827;
+  background-color: #ffffff;
 }
 
 .court-sheet p {
@@ -104,7 +154,8 @@
     border: none !important;
   }
 
-  .a4-section-break {
+  .a4-section-break,
+  .court-sheet p[data-court-title="true"]:not(:first-child) {
     break-before: page;
     page-break-before: always;
   }

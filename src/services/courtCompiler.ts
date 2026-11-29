@@ -205,6 +205,142 @@ export function getNormalizedChronologyEvents(matter: CaseMatter): ChronologyEve
   });
 }
 
+export function extractAnnexuresAndChronologyFromFacts(
+  factsText: string,
+  existingAnnexures: AnnexureItem[] = [],
+  existingEvents: ChronologyEventItem[] = []
+): {
+  annexures: AnnexureItem[];
+  chronologyEvents: ChronologyEventItem[];
+  addedAnnexuresCount: number;
+  addedEventsCount: number;
+} {
+  const nextAnnexures = [...existingAnnexures];
+  const nextEvents = [...existingEvents];
+  let addedAnnexuresCount = 0;
+  let addedEventsCount = 0;
+
+  const normalizeAnxCode = (raw: string) =>
+    raw.replace(/^ANNEXURE\s*[-:]?\s*/i, '').trim().toUpperCase();
+
+  const seenAnxCodes = new Set(
+    existingAnnexures.map((a) => normalizeAnxCode(a.label)).filter(Boolean)
+  );
+  const seenEventKeys = new Set(
+    existingEvents.map(
+      (e) => `${e.date.trim().toLowerCase()}|${e.particulars.trim().toLowerCase().slice(0, 48)}`
+    )
+  );
+
+  const lines = factsText
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const rawSegments: string[] = [];
+  for (const line of lines) {
+    const cleanLine = line.replace(/^\d{1,2}(?:\.\d{1,2})?[.)]?\s+/, '').trim();
+    // Only split into sub-sentences on a full stop followed by space + uppercase letter
+    // when NOT preceded by common legal abbreviations (No., M.P., P.S., W.P., Sec., Art., Dt., S.No., etc.)
+    const parts = cleanLine.split(
+      /(?<!\b(?:No|Nos|Dt|Sec|Art|Dist|Shri|Smt|Kum|Dr|Adv|P\.S|W\.P|M\.P|S\.No|Cr|C\.P|I\.P|B\.N|i\.e|e\.g|etc|vs))\.\s+(?=[A-Z])/
+    );
+    for (const p of parts) {
+      const trimmed = p.trim();
+      if (trimmed) rawSegments.push(trimmed);
+    }
+  }
+
+  for (const seg of rawSegments) {
+    const cleanSeg = seg.replace(/^\d{1,2}(?:\.\d{1,2})?[.)]?\s+/, '').trim();
+    const datesInSeg = cleanSeg.match(/\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b/g) || [];
+    const primaryDate = datesInSeg[0] || '';
+
+    const anxRegex = /ANNEXURE\s*[-:]?\s*([A-Z]+\/\d+)/gi;
+    let m: RegExpExecArray | null;
+    while ((m = anxRegex.exec(cleanSeg)) !== null) {
+      const code = m[1].toUpperCase();
+      if (!seenAnxCodes.has(code)) {
+        seenAnxCodes.add(code);
+        // Derive concise document description near the annexure mention
+        const beforeText = cleanSeg.slice(Math.max(0, m.index - 110), m.index).trim();
+        const copyPhrase = beforeText.match(
+          /(?:copy\s+of\s+(?:the\s+)?|certified\s+copy\s+of\s+(?:the\s+)?|true\s+copy\s+of\s+(?:the\s+)?)([^,;]+?)(?:\s+(?:is\s+)?(?:filed|annexed|marked|enclosed|herewith).*)?$/i
+        );
+        let desc = copyPhrase?.[0]
+          ? copyPhrase[0]
+              .replace(/\s+(?:is\s+)?(?:filed|annexed|marked|enclosed|herewith|as).*$/i, '')
+              .trim()
+          : beforeText
+              .replace(/^.*[,;]\s*/, '')
+              .replace(/\s+(?:is\s+)?(?:filed|annexed|marked|enclosed|herewith|as).*$/i, '')
+              .trim();
+        if (!desc || desc.length < 4) {
+          desc = `Document marked as Annexure ${code}`;
+        } else {
+          desc = desc.charAt(0).toUpperCase() + desc.slice(1);
+        }
+
+        const dateBeforeMatch = beforeText.match(/\b(\d{1,2}[./-]\d{1,2}[./-]\d{2,4})\b/g);
+        const anxDate =
+          (dateBeforeMatch && dateBeforeMatch[dateBeforeMatch.length - 1]) || primaryDate;
+
+        nextAnnexures.push({
+          id: `anx-auto-${code.replace(/[^A-Z0-9]/g, '')}-${nextAnnexures.length + 1}`,
+          label: `Annexure ${code}`,
+          description: desc.slice(0, 140),
+          date: anxDate,
+          pages: '',
+          isOriginal: /\boriginal\b/i.test(cleanSeg),
+          includeSeparatorSheet: true,
+        });
+        addedAnnexuresCount++;
+      }
+    }
+
+    if (primaryDate) {
+      const evSummary = cleanSeg.slice(0, 220);
+      const evKey = `${primaryDate.toLowerCase()}|${evSummary.toLowerCase().slice(0, 48)}`;
+      if (!seenEventKeys.has(evKey)) {
+        seenEventKeys.add(evKey);
+        nextEvents.push({
+          id: `ev-auto-${nextEvents.length + 1}-${primaryDate.replace(/[^0-9]/g, '')}`,
+          date: primaryDate,
+          particulars: evSummary,
+        });
+        addedEventsCount++;
+      }
+    }
+  }
+
+  nextEvents.sort((a, b) => {
+    const ta = parseDateTimestamp(a.date);
+    const tb = parseDateTimestamp(b.date);
+    if (ta !== null && tb !== null) return ta - tb;
+    if (ta !== null) return -1;
+    if (tb !== null) return 1;
+    return 0;
+  });
+
+  return {
+    annexures: nextAnnexures,
+    chronologyEvents: nextEvents,
+    addedAnnexuresCount,
+    addedEventsCount,
+  };
+}
+
+export function isCourtTitleHeadingText(rawText: string): boolean {
+  const clean = (rawText || '').replace(/\s+/g, ' ').trim();
+  if (!clean || clean.length > 160) return false;
+  if (/\b(?:held|observed|filed|preferred|granted|dismissed|submitted|rejected|ordered|decided|directed)\b/i.test(clean)) {
+    return false;
+  }
+  return /^(?:IN\s+THE\s+)?(?:HON['’]?BLE\s+)?(?:HIGH\s+COURT|SUPREME\s+COURT)(?:\s+(?:OF|AT)\b|$)|^HIGH\s+COURT(?:\s+(?:OF|AT|JUDICATURE)\b)?|^IN\s+THE\s+(?:COURT\s+OF|FAMILY\s+COURT|COMMERCIAL\s+COURT|SESSIONS\s+COURT|PRINCIPAL\s+BENCH)\b|^BEFORE\s+THE\s+(?:HON['’]?BLE\s+)?(?:HIGH\s+COURT|SUPREME\s+COURT|COURT\s+OF|TRIBUNAL|MOTOR\s+ACCIDENT)\b/i.test(
+    clean
+  );
+}
+
 export function parseCourtHeadingLines(courtName: string): {
   mainCourt: string;
   benchLine: string;
@@ -237,7 +373,7 @@ export function buildCommonCourtHeadingHtml(matter: CaseMatter): string {
       matter.pendingAppConfig?.iaNumber?.trim().toUpperCase() ||
       `I.A. NO. ________ OF ${new Date().getFullYear()}`;
     return [
-      `<p style="text-align: center; margin-bottom: 2pt;"><b>${escapeHtml(mainCourt)}</b></p>`,
+      `<p data-court-title="true" style="text-align: center; margin-bottom: 2pt;"><b>${escapeHtml(mainCourt)}</b></p>`,
       benchLine
         ? `<p style="text-align: center; margin-bottom: 4pt;"><b>${escapeHtml(benchLine)}</b></p>`
         : '',
@@ -250,7 +386,7 @@ export function buildCommonCourtHeadingHtml(matter: CaseMatter): string {
   }
 
   return [
-    `<p style="text-align: center; margin-bottom: 2pt;"><b>${escapeHtml(mainCourt)}</b></p>`,
+    `<p data-court-title="true" style="text-align: center; margin-bottom: 2pt;"><b>${escapeHtml(mainCourt)}</b></p>`,
     benchLine
       ? `<p style="text-align: center; margin-bottom: 4pt;"><b>${escapeHtml(benchLine)}</b></p>`
       : '',

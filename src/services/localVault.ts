@@ -15,6 +15,7 @@ import {
   SAMPLE_KNOWLEDGE_NOTES,
 } from '../data/seedData';
 import { arrayBufferToBase64 } from './documentEngine';
+import { setStoredGeminiApiKey } from './aiClient';
 
 const DB_NAME = 'chamber-draft-vault-v2';
 const DB_VERSION = 1;
@@ -176,8 +177,13 @@ export async function loadOrSeedVault(): Promise<VaultState> {
         redactBeforeCloudAI: settingsRows[0].redactBeforeCloudAI,
         requireManualCloudConfirmation: settingsRows[0].requireManualCloudConfirmation,
         lastBackupAt: settingsRows[0].lastBackupAt,
+        theme: settingsRows[0].theme || 'light',
+        uiCompactDensity: settingsRows[0].uiCompactDensity ?? false,
+        customGeminiApiKey: settingsRows[0].customGeminiApiKey || '',
       }
     : DEFAULT_SECURITY_SETTINGS;
+
+  setStoredGeminiApiKey(loadedSettings.customGeminiApiKey);
 
   return {
     cases: cases.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),

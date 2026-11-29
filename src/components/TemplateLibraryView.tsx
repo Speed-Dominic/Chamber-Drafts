@@ -713,15 +713,15 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
   return (
     <div className="space-y-5">
       {/* Top Mode Navigation */}
-      <div className="bg-white border border-slate-200 rounded-lg px-5 py-3.5 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-md">
+      <div className="bg-white dark:bg-[#07090D] border border-slate-200 dark:border-[#1E2533] rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-[#0B0E14] border border-transparent dark:border-[#1E2533] rounded-lg">
           <button
             type="button"
             onClick={() => setActiveTab('builder')}
-            className={`px-3.5 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
+            className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
               activeTab === 'builder'
-                ? 'bg-white text-[#0A1628] shadow-sm'
-                : 'text-slate-600 hover:text-[#0A1628]'
+                ? 'bg-white dark:bg-[#131926] text-[#0A1628] dark:text-slate-100 shadow-sm'
+                : 'text-slate-600 dark:text-slate-400 hover:text-[#0A1628] dark:hover:text-slate-200'
             }`}
           >
             LibreOffice-Style Builder
@@ -729,10 +729,10 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('upload')}
-            className={`px-3.5 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
+            className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
               activeTab === 'upload'
-                ? 'bg-white text-[#0A1628] shadow-sm'
-                : 'text-slate-600 hover:text-[#0A1628]'
+                ? 'bg-white dark:bg-[#131926] text-[#0A1628] dark:text-slate-100 shadow-sm'
+                : 'text-slate-600 dark:text-slate-400 hover:text-[#0A1628] dark:hover:text-slate-200'
             }`}
           >
             Upload .docx / .odt
@@ -740,10 +740,10 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('word_studio')}
-            className={`px-3.5 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
+            className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
               activeTab === 'word_studio'
-                ? 'bg-white text-[#0A1628] shadow-sm'
-                : 'text-slate-600 hover:text-[#0A1628]'
+                ? 'bg-white dark:bg-[#131926] text-[#0A1628] dark:text-slate-100 shadow-sm'
+                : 'text-slate-600 dark:text-slate-400 hover:text-[#0A1628] dark:hover:text-slate-200'
             }`}
           >
             Word Format Studio
@@ -751,10 +751,10 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('saved')}
-            className={`px-3.5 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
+            className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
               activeTab === 'saved'
-                ? 'bg-white text-[#0A1628] shadow-sm'
-                : 'text-slate-600 hover:text-[#0A1628]'
+                ? 'bg-white dark:bg-[#131926] text-[#0A1628] dark:text-slate-100 shadow-sm'
+                : 'text-slate-600 dark:text-slate-400 hover:text-[#0A1628] dark:hover:text-slate-200'
             }`}
           >
             Saved Formats ({templates.length})
@@ -764,7 +764,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
         <button
           type="button"
           onClick={handleStartBlankBuilder}
-          className="px-3 py-1.5 text-xs font-medium border border-slate-300 rounded-md text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 whitespace-nowrap shrink-0"
+          className="px-3 py-1.5 text-xs font-medium border border-slate-300 dark:border-[#232B3A] bg-white dark:bg-[#0D1119] rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#131926] flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
         >
           <Plus className="w-3.5 h-3.5" />
           New Blank Multi-Part Format
@@ -775,9 +775,9 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
       {activeTab === 'builder' && (
         <form onSubmit={handleSaveBuilderTemplate} className="space-y-4">
           {/* Template Association Strip */}
-          <div className="bg-white border border-slate-200 rounded-lg p-4 grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+          <div className="bg-white dark:bg-[#07090D] border border-slate-200 dark:border-[#1E2533] rounded-xl p-4 grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
             <div className="md:col-span-3">
-              <label className="block text-[11px] font-medium text-slate-600 mb-1">
+              <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                 Format / Template Name
               </label>
               <input
@@ -786,18 +786,18 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="e.g., MP High Court Regular Bail Format"
-                className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded"
+                className="w-full px-3 py-1.5 text-xs border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
               />
             </div>
 
             <div className="md:col-span-3">
-              <label className="block text-[11px] font-medium text-slate-600 mb-1">
+              <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                 Proceeding Category / Type
               </label>
               <select
                 value={proceedingTypeId}
                 onChange={(e) => setProceedingTypeId(e.target.value)}
-                className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded bg-white"
+                className="w-full px-2.5 py-1.5 text-xs border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100"
               >
                 {proceedings.map((cat) => (
                   <optgroup key={cat.id} label={cat.name}>
@@ -812,13 +812,13 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
             </div>
 
             <div className="md:col-span-3">
-              <label className="block text-[11px] font-medium text-slate-600 mb-1">
+              <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                 Court
               </label>
               <select
                 value={court}
                 onChange={(e) => setCourt(e.target.value)}
-                className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded bg-white"
+                className="w-full px-2.5 py-1.5 text-xs border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100"
               >
                 {MADHYA_PRADESH_COURTS.map((c) => (
                   <option key={c} value={c}>
@@ -829,13 +829,13 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
             </div>
 
             <div className="md:col-span-1">
-              <label className="block text-[11px] font-medium text-slate-600 mb-1">
+              <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                 Language
               </label>
               <select
                 value={language}
                 onChange={(e) => setLanguage(e.target.value as DraftLanguage)}
-                className="w-full px-2 py-1.5 text-xs border border-slate-300 rounded bg-white"
+                className="w-full px-2 py-1.5 text-xs border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100"
               >
                 <option value="English">English</option>
                 <option value="Hindi">Hindi</option>
@@ -845,7 +845,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
             <div className="md:col-span-2 flex items-center gap-2">
               <button
                 type="submit"
-                className="flex-1 py-1.5 px-3 text-xs font-medium bg-[#0A1628] hover:bg-[#132644] text-white rounded flex items-center justify-center gap-1.5 whitespace-nowrap"
+                className="flex-1 py-1.5 px-3 text-xs font-medium bg-[#0A1628] dark:bg-[#C59B43] hover:bg-[#132644] dark:hover:bg-[#D4AE5D] text-white dark:text-black rounded-lg flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors"
               >
                 <Save className="w-3.5 h-3.5" />
                 Save Format
@@ -854,7 +854,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                 type="button"
                 onClick={handleTestExportDocx}
                 title="Download .docx preview to open in LibreOffice Writer"
-                className="py-1.5 px-2.5 text-xs font-medium border border-slate-300 bg-white hover:bg-slate-50 rounded flex items-center gap-1 whitespace-nowrap"
+                className="py-1.5 px-2.5 text-xs font-medium border border-slate-300 dark:border-[#232B3A] bg-white dark:bg-[#0D1119] hover:bg-slate-50 dark:hover:bg-[#131926] text-slate-700 dark:text-slate-200 rounded-lg flex items-center gap-1 whitespace-nowrap transition-colors"
               >
                 <Download className="w-3.5 h-3.5" />
                 .docx
@@ -863,14 +863,14 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
           </div>
 
           {builderNotice && (
-            <div className="px-4 py-2.5 bg-emerald-50 border border-emerald-200 rounded text-xs text-emerald-900">
+            <div className="px-4 py-2.5 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/50 rounded-xl text-xs text-emerald-900 dark:text-emerald-300">
               {builderNotice}
             </div>
           )}
 
           {/* Petition Multi-Part Manager (Part 1 Index, Part 2 Chronology [Optional], Part 3 Memo, + Custom) */}
-          <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-            <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+          <div className="bg-white dark:bg-[#07090D] border border-slate-200 dark:border-[#1E2533] rounded-xl overflow-hidden">
+            <div className="px-4 py-2.5 bg-slate-50 dark:bg-[#0B0E14] border-b border-slate-200 dark:border-[#1E2533] flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-1.5">
                 {parts.map((part, idx) => {
                   const isActive = part.id === activePart.id;
@@ -879,15 +879,15 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                       key={part.id}
                       type="button"
                       onClick={() => setActivePartId(part.id)}
-                      className={`px-3 py-1.5 text-xs font-medium rounded border transition-colors flex items-center gap-1.5 ${
+                      className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors flex items-center gap-1.5 ${
                         isActive
-                          ? 'bg-[#0A1628] text-white border-[#0A1628]'
-                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                          ? 'bg-[#0A1628] dark:bg-[#C59B43] text-white dark:text-black border-[#0A1628] dark:border-[#C59B43]'
+                          : 'bg-white dark:bg-[#0D1119] text-slate-700 dark:text-slate-200 border-slate-300 dark:border-[#232B3A] hover:bg-slate-100 dark:hover:bg-[#131926]'
                       }`}
                     >
                       <span>{part.title || `Part ${idx + 1}`}</span>
                       {part.isOptional && (
-                        <span className={`text-[10px] ${isActive ? 'text-[#E6C885]' : 'text-slate-400'}`}>
+                        <span className={`text-[10px] ${isActive ? 'text-[#E6C885] dark:text-black/70' : 'text-slate-400 dark:text-slate-500'}`}>
                           (Optional)
                         </span>
                       )}
@@ -897,24 +897,24 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                 <button
                   type="button"
                   onClick={handleAddCustomPart}
-                  className="px-2.5 py-1.5 text-xs font-medium border border-dashed border-slate-400 text-slate-700 hover:bg-slate-50 rounded flex items-center gap-1"
+                  className="px-2.5 py-1.5 text-xs font-medium border border-dashed border-slate-400 dark:border-[#2D384D] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#131926] rounded-lg flex items-center gap-1 transition-colors"
                 >
                   <Plus className="w-3 h-3" />
                   Add Part
                 </button>
               </div>
 
-              <div className="text-[11px] text-slate-500">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
                 Each part can start on its own page and be marked Optional
               </div>
             </div>
 
             {/* Active Part Settings Strip */}
             {activePart && (
-              <div className="px-4 py-2.5 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-4 text-xs">
+              <div className="px-4 py-2.5 bg-white dark:bg-[#07090D] border-b border-slate-200 dark:border-[#1E2533] flex flex-wrap items-center justify-between gap-4 text-xs">
                 <div className="flex flex-wrap items-center gap-3">
                   <label className="flex items-center gap-1.5">
-                    <span className="text-slate-500">Part Title:</span>
+                    <span className="text-slate-500 dark:text-slate-400">Part Title:</span>
                     <input
                       type="text"
                       value={activePart.title}
@@ -925,11 +925,11 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                           )
                         )
                       }
-                      className="px-2 py-1 text-xs font-medium border border-slate-300 rounded w-56"
+                      className="px-2 py-1 text-xs font-medium border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100 w-56"
                     />
                   </label>
 
-                  <label className="flex items-center gap-1.5 cursor-pointer text-slate-700">
+                  <label className="flex items-center gap-1.5 cursor-pointer text-slate-700 dark:text-slate-300">
                     <input
                       type="checkbox"
                       checked={activePart.isOptional}
@@ -940,12 +940,12 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                           )
                         )
                       }
-                      className="rounded border-slate-300"
+                      className="rounded border-slate-300 dark:border-[#232B3A]"
                     />
                     Optional Part (can be skipped per case)
                   </label>
 
-                  <label className="flex items-center gap-1.5 cursor-pointer text-slate-700">
+                  <label className="flex items-center gap-1.5 cursor-pointer text-slate-700 dark:text-slate-300">
                     <input
                       type="checkbox"
                       checked={activePart.enabled}
@@ -956,12 +956,12 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                           )
                         )
                       }
-                      className="rounded border-slate-300"
+                      className="rounded border-slate-300 dark:border-[#232B3A]"
                     />
                     Included by default
                   </label>
 
-                  <label className="flex items-center gap-1.5 cursor-pointer text-slate-700">
+                  <label className="flex items-center gap-1.5 cursor-pointer text-slate-700 dark:text-slate-300">
                     <input
                       type="checkbox"
                       checked={activePart.startOnNewPage}
@@ -972,7 +972,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                           )
                         )
                       }
-                      className="rounded border-slate-300"
+                      className="rounded border-slate-300 dark:border-[#232B3A]"
                     />
                     Start on New Page (Page Break)
                   </label>
@@ -982,7 +982,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                   <button
                     type="button"
                     onClick={() => handleRemovePart(activePart.id)}
-                    className="text-xs text-red-700 hover:underline flex items-center gap-1"
+                    className="text-xs text-red-700 dark:text-red-400 hover:underline flex items-center gap-1"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     Remove Part
@@ -992,7 +992,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
             )}
 
             {/* LibreOffice Writer Formatting Ribbon */}
-            <div className="px-4 py-2.5 bg-[#F3F4F6] border-b border-slate-300 space-y-2">
+            <div className="px-4 py-2.5 bg-[#F3F4F6] dark:bg-[#0B0E14] border-b border-slate-300 dark:border-[#1E2533] space-y-2">
               {/* Row 1: Typography, Alignment, Lists, Page & Margins */}
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <select
@@ -1002,7 +1002,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                     setPageSetup((s) => ({ ...s, fontFamily: font }));
                   }}
                   title="Document Font"
-                  className="px-2 py-1 bg-white border border-slate-300 rounded text-xs"
+                  className="px-2 py-1 bg-white dark:bg-[#0D1119] border border-slate-300 dark:border-[#232B3A] rounded-lg text-xs text-slate-900 dark:text-slate-100"
                 >
                   <option value="Times New Roman">Times New Roman</option>
                   <option value="Liberation Serif">Liberation Serif</option>
@@ -1017,7 +1017,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                     setPageSetup((s) => ({ ...s, bodyFontSizePt: Number(e.target.value) }))
                   }
                   title="Body Font Size (pt)"
-                  className="px-2 py-1 bg-white border border-slate-300 rounded text-xs font-mono-tabular"
+                  className="px-2 py-1 bg-white dark:bg-[#0D1119] border border-slate-300 dark:border-[#232B3A] rounded-lg text-xs font-mono-tabular text-slate-900 dark:text-slate-100"
                 >
                   {[10, 11, 12, 13, 14, 16, 18].map((pt) => (
                     <option key={pt} value={pt}>
@@ -1026,7 +1026,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                   ))}
                 </select>
 
-                <div className="h-5 w-px bg-slate-300 mx-0.5" />
+                <div className="h-5 w-px bg-slate-300 dark:bg-[#232B3A] mx-0.5" />
 
                 <button
                   type="button"
@@ -1035,7 +1035,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                     execEditorCommand('bold');
                   }}
                   title="Bold"
-                  className="p-1.5 bg-white border border-slate-300 rounded hover:bg-slate-100"
+                  className="p-1.5 bg-white dark:bg-[#0D1119] border border-slate-300 dark:border-[#232B3A] text-slate-700 dark:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-[#131926]"
                 >
                   <Bold className="w-3.5 h-3.5" />
                 </button>
@@ -1046,7 +1046,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                     execEditorCommand('italic');
                   }}
                   title="Italic"
-                  className="p-1.5 bg-white border border-slate-300 rounded hover:bg-slate-100"
+                  className="p-1.5 bg-white dark:bg-[#0D1119] border border-slate-300 dark:border-[#232B3A] text-slate-700 dark:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-[#131926]"
                 >
                   <Italic className="w-3.5 h-3.5" />
                 </button>
@@ -1057,12 +1057,12 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                     execEditorCommand('underline');
                   }}
                   title="Underline"
-                  className="p-1.5 bg-white border border-slate-300 rounded hover:bg-slate-100"
+                  className="p-1.5 bg-white dark:bg-[#0D1119] border border-slate-300 dark:border-[#232B3A] text-slate-700 dark:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-[#131926]"
                 >
                   <Underline className="w-3.5 h-3.5" />
                 </button>
 
-                <div className="h-5 w-px bg-slate-300 mx-0.5" />
+                <div className="h-5 w-px bg-slate-300 dark:bg-[#232B3A] mx-0.5" />
 
                 <button
                   type="button"
@@ -1071,7 +1071,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                     execEditorCommand('justifyLeft');
                   }}
                   title="Align Left"
-                  className="p-1.5 bg-white border border-slate-300 rounded hover:bg-slate-100"
+                  className="p-1.5 bg-white dark:bg-[#0D1119] border border-slate-300 dark:border-[#232B3A] text-slate-700 dark:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-[#131926]"
                 >
                   <AlignLeft className="w-3.5 h-3.5" />
                 </button>
@@ -1082,7 +1082,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                     execEditorCommand('justifyCenter');
                   }}
                   title="Align Center"
-                  className="p-1.5 bg-white border border-slate-300 rounded hover:bg-slate-100"
+                  className="p-1.5 bg-white dark:bg-[#0D1119] border border-slate-300 dark:border-[#232B3A] text-slate-700 dark:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-[#131926]"
                 >
                   <AlignCenter className="w-3.5 h-3.5" />
                 </button>
@@ -1093,7 +1093,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                     execEditorCommand('justifyRight');
                   }}
                   title="Align Right"
-                  className="p-1.5 bg-white border border-slate-300 rounded hover:bg-slate-100"
+                  className="p-1.5 bg-white dark:bg-[#0D1119] border border-slate-300 dark:border-[#232B3A] text-slate-700 dark:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-[#131926]"
                 >
                   <AlignRight className="w-3.5 h-3.5" />
                 </button>
@@ -1104,12 +1104,12 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                     execEditorCommand('justifyFull');
                   }}
                   title="Justify"
-                  className="p-1.5 bg-white border border-slate-300 rounded hover:bg-slate-100"
+                  className="p-1.5 bg-white dark:bg-[#0D1119] border border-slate-300 dark:border-[#232B3A] text-slate-700 dark:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-[#131926]"
                 >
                   <AlignJustify className="w-3.5 h-3.5" />
                 </button>
 
-                <div className="h-5 w-px bg-slate-300 mx-0.5" />
+                <div className="h-5 w-px bg-slate-300 dark:bg-[#232B3A] mx-0.5" />
 
                 <button
                   type="button"
@@ -1118,7 +1118,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                     execEditorCommand('insertOrderedList');
                   }}
                   title="Numbered Paragraphs"
-                  className="p-1.5 bg-white border border-slate-300 rounded hover:bg-slate-100"
+                  className="p-1.5 bg-white dark:bg-[#0D1119] border border-slate-300 dark:border-[#232B3A] text-slate-700 dark:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-[#131926]"
                 >
                   <ListOrdered className="w-3.5 h-3.5" />
                 </button>
@@ -1129,21 +1129,21 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                     execEditorCommand('insertUnorderedList');
                   }}
                   title="Bullet List"
-                  className="p-1.5 bg-white border border-slate-300 rounded hover:bg-slate-100"
+                  className="p-1.5 bg-white dark:bg-[#0D1119] border border-slate-300 dark:border-[#232B3A] text-slate-700 dark:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-[#131926]"
                 >
                   <List className="w-3.5 h-3.5" />
                 </button>
 
-                <div className="h-5 w-px bg-slate-300 mx-0.5" />
+                <div className="h-5 w-px bg-slate-300 dark:bg-[#232B3A] mx-0.5" />
 
-                <label className="flex items-center gap-1 text-[11px] text-slate-700">
+                <label className="flex items-center gap-1 text-[11px] text-slate-700 dark:text-slate-300">
                   Line:
                   <select
                     value={pageSetup.lineSpacing}
                     onChange={(e) =>
                       setPageSetup((s) => ({ ...s, lineSpacing: Number(e.target.value) }))
                     }
-                    className="px-1.5 py-1 bg-white border border-slate-300 rounded text-xs font-mono-tabular"
+                    className="px-1.5 py-1 bg-white dark:bg-[#0D1119] border border-slate-300 dark:border-[#232B3A] rounded-lg text-xs font-mono-tabular text-slate-900 dark:text-slate-100"
                   >
                     <option value={1.0}>1.0</option>
                     <option value={1.15}>1.15</option>
@@ -1152,14 +1152,14 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                   </select>
                 </label>
 
-                <label className="flex items-center gap-1 text-[11px] text-slate-700">
+                <label className="flex items-center gap-1 text-[11px] text-slate-700 dark:text-slate-300">
                   Para Gap:
                   <select
                     value={pageSetup.paragraphAfterPt}
                     onChange={(e) =>
                       setPageSetup((s) => ({ ...s, paragraphAfterPt: Number(e.target.value) }))
                     }
-                    className="px-1.5 py-1 bg-white border border-slate-300 rounded text-xs font-mono-tabular"
+                    className="px-1.5 py-1 bg-white dark:bg-[#0D1119] border border-slate-300 dark:border-[#232B3A] rounded-lg text-xs font-mono-tabular text-slate-900 dark:text-slate-100"
                   >
                     {[0, 4, 6, 8, 10, 12, 16].map((pt) => (
                       <option key={pt} value={pt}>
@@ -1169,14 +1169,14 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                   </select>
                 </label>
 
-                <label className="flex items-center gap-1 text-[11px] text-slate-700">
+                <label className="flex items-center gap-1 text-[11px] text-slate-700 dark:text-slate-300">
                   Page:
                   <select
                     value={pageSetup.paperSize}
                     onChange={(e) =>
                       setPageSetup((s) => ({ ...s, paperSize: e.target.value as CourtPaperSize }))
                     }
-                    className="px-1.5 py-1 bg-white border border-slate-300 rounded text-xs"
+                    className="px-1.5 py-1 bg-white dark:bg-[#0D1119] border border-slate-300 dark:border-[#232B3A] rounded-lg text-xs text-slate-900 dark:text-slate-100"
                   >
                     <option value="A4">A4</option>
                     <option value="LEGAL">Legal (8.5&quot;×14&quot;)</option>
@@ -1185,13 +1185,13 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
               </div>
 
               {/* Row 2: Exact Page Margins (Inches) + Field Token & Table Inserters */}
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-1.5 border-t border-slate-200 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1.5 border-t border-slate-200 dark:border-[#1E2533] text-xs">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[11px] font-semibold text-slate-600">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
                     Margins (in · 1.38&quot;=35mm, 0.98&quot;=25mm):
                   </span>
                   {(['left', 'right', 'top', 'bottom'] as const).map((side) => (
-                    <label key={side} className="flex items-center gap-1 text-[11px] text-slate-700 capitalize">
+                    <label key={side} className="flex items-center gap-1 text-[11px] text-slate-700 dark:text-slate-300 capitalize">
                       {side}:
                       <input
                         type="number"
@@ -1206,12 +1206,12 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                             margins: { ...s.margins, [side]: val },
                           }));
                         }}
-                        className="w-14 px-1.5 py-0.5 bg-white border border-slate-300 rounded text-xs font-mono-tabular"
+                        className="w-14 px-1.5 py-0.5 bg-white dark:bg-[#0D1119] border border-slate-300 dark:border-[#232B3A] rounded-lg text-xs font-mono-tabular text-slate-900 dark:text-slate-100"
                       />
                     </label>
                   ))}
 
-                  <label className="flex items-center gap-1 text-[11px] text-slate-700 ml-2 cursor-pointer">
+                  <label className="flex items-center gap-1 text-[11px] text-slate-700 dark:text-slate-300 ml-2 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={pageSetup.includeRunningHeaderFooter}
@@ -1221,7 +1221,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                           includeRunningHeaderFooter: e.target.checked,
                         }))
                       }
-                      className="rounded border-slate-300"
+                      className="rounded border-slate-300 dark:border-[#232B3A]"
                     />
                     Page X of Y Footer
                   </label>
@@ -1232,7 +1232,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                   <select
                     value={selectedFieldToken}
                     onChange={(e) => setSelectedFieldToken(e.target.value)}
-                    className="px-2 py-1 bg-white border border-slate-300 rounded text-xs"
+                    className="px-2 py-1 bg-white dark:bg-[#0D1119] border border-slate-300 dark:border-[#232B3A] rounded-lg text-xs text-slate-900 dark:text-slate-100"
                   >
                     {TEMPLATE_FIELD_TOKENS.map((f) => (
                       <option key={f.token} value={f.token}>
@@ -1246,7 +1246,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                       e.preventDefault();
                       insertHtmlAtCursor(`<span>${selectedFieldToken}</span>`);
                     }}
-                    className="px-2.5 py-1 text-xs font-medium bg-[#B4882E] text-white rounded hover:bg-[#9C7322]"
+                    className="px-2.5 py-1 text-xs font-medium bg-[#B4882E] dark:bg-[#C59B43] text-white dark:text-black rounded-lg hover:bg-[#9C7322] dark:hover:bg-[#D4AE5D] transition-colors"
                   >
                     Insert Field
                   </button>
@@ -1256,7 +1256,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                       e.preventDefault();
                       handleInsertIndexTable();
                     }}
-                    className="px-2.5 py-1 text-xs font-medium bg-white border border-slate-300 rounded hover:bg-slate-50 flex items-center gap-1"
+                    className="px-2.5 py-1 text-xs font-medium bg-white dark:bg-[#0D1119] border border-slate-300 dark:border-[#232B3A] text-slate-700 dark:text-slate-200 rounded-lg hover:bg-slate-50 dark:hover:bg-[#131926] flex items-center gap-1 transition-colors"
                   >
                     <Table2 className="w-3.5 h-3.5" />
                     Index Table
@@ -1267,7 +1267,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                       e.preventDefault();
                       handleInsertPartyTable();
                     }}
-                    className="px-2.5 py-1 text-xs font-medium bg-white border border-slate-300 rounded hover:bg-slate-50 flex items-center gap-1"
+                    className="px-2.5 py-1 text-xs font-medium bg-white dark:bg-[#0D1119] border border-slate-300 dark:border-[#232B3A] text-slate-700 dark:text-slate-200 rounded-lg hover:bg-slate-50 dark:hover:bg-[#131926] flex items-center gap-1 transition-colors"
                   >
                     <Table2 className="w-3.5 h-3.5" />
                     Party Block
@@ -1277,7 +1277,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
             </div>
 
             {/* LibreOffice Desk Canvas + Live Page Sheet */}
-            <div className="bg-[#D1D5DB] p-6 overflow-x-auto">
+            <div className="bg-[#D1D5DB] dark:bg-[#05070A] p-6 overflow-x-auto">
               {/* Visual Inch Ruler */}
               <div
                 className="mx-auto bg-[#F9FAFB] border border-slate-300 border-b-0 px-2 py-1 flex justify-between text-[10px] font-mono-tabular text-slate-500 select-none"
@@ -1296,7 +1296,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
 
               {/* Actual Paper Sheet matching exact Margins, Font, Size, and Line Spacing */}
               <div
-                className="mx-auto bg-white border border-slate-400 shadow-md relative"
+                className="mx-auto bg-white text-[#111827] border border-slate-400 shadow-md relative"
                 style={{
                   width: pageSetup.paperSize === 'LEGAL' ? '215.9mm' : '210mm',
                   minHeight: pageSetup.paperSize === 'LEGAL' ? '355.6mm' : '297mm',
@@ -1326,22 +1326,22 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
 
       {/* TAB 2: UPLOAD EXISTING .DOCX / .ODT */}
       {activeTab === 'upload' && (
-        <section className="bg-white border border-slate-200 rounded-lg p-6 space-y-5">
-          <div className="border-b border-slate-100 pb-3 flex flex-wrap items-center justify-between gap-2">
+        <section className="bg-white dark:bg-[#07090D] border border-slate-200 dark:border-[#1E2533] rounded-xl p-6 space-y-5">
+          <div className="border-b border-slate-100 dark:border-[#1E2533] pb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-base font-semibold text-[#0A1628]">
+              <h3 className="text-base font-semibold text-[#0A1628] dark:text-slate-100">
                 Upload Real Case Word (.docx) or LibreOffice Writer (.odt) Master Template
               </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 Chamber Draft clones your uploaded archive byte-for-byte on export—preserving 100% of margins, fonts, styles, borders, and page finishing—and alters, repeats, or deletes only mapped content blocks.
               </p>
             </div>
           </div>
 
           <form onSubmit={handleSaveUploadedTemplate} className="space-y-4">
-            <label className="flex flex-col items-center justify-center px-4 py-8 border border-dashed border-slate-300 rounded-md bg-slate-50/70 hover:bg-slate-50 cursor-pointer text-center">
-              <Upload className="w-6 h-6 text-[#B4882E] mb-2" />
-              <span className="text-xs font-medium text-[#0A1628]">
+            <label className="flex flex-col items-center justify-center px-4 py-8 border border-dashed border-slate-300 dark:border-[#232B3A] rounded-xl bg-slate-50/70 dark:bg-[#0B0E14] hover:bg-slate-50 dark:hover:bg-[#111622] cursor-pointer text-center transition-colors">
+              <Upload className="w-6 h-6 text-[#B4882E] dark:text-[#D4AE5D] mb-2" />
+              <span className="text-xs font-medium text-[#0A1628] dark:text-slate-200">
                 {isInspectingUpload
                   ? 'Inspecting template XML & classifying slots...'
                   : uploadedFileMeta
@@ -1358,14 +1358,14 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
             </label>
 
             {uploadStatus && (
-              <div className="p-3 text-xs bg-slate-50 border border-slate-200 rounded text-slate-700">
+              <div className="p-3 text-xs bg-slate-50 dark:bg-[#0B0E14] border border-slate-200 dark:border-[#1E2533] rounded-lg text-slate-700 dark:text-slate-300">
                 {uploadStatus}
               </div>
             )}
 
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
               <div className="sm:col-span-2">
-                <label className="block text-xs font-medium text-slate-700 mb-1">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                   Template Name
                 </label>
                 <input
@@ -1374,17 +1374,17 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="e.g., My High Court Bail Master (.odt)"
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                   Proceeding Type
                 </label>
                 <select
                   value={proceedingTypeId}
                   onChange={(e) => setProceedingTypeId(e.target.value)}
-                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md bg-white"
+                  className="w-full px-3 py-2 text-xs border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100"
                 >
                   {proceedings.map((cat) => (
                     <optgroup key={cat.id} label={cat.name}>
@@ -1398,14 +1398,14 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                   Court / Language
                 </label>
                 <div className="flex gap-1.5">
                   <select
                     value={language}
                     onChange={(e) => setLanguage(e.target.value as DraftLanguage)}
-                    className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-md bg-white"
+                    className="w-full px-2.5 py-2 text-xs border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100"
                   >
                     <option value="English">English</option>
                     <option value="Hindi">Hindi</option>
@@ -1415,33 +1415,33 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
             </div>
 
             {uploadedFileMeta?.blueprint && (
-              <div className="border border-slate-200 rounded-md overflow-hidden">
-                <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-xs font-semibold text-[#0A1628]">
+              <div className="border border-slate-200 dark:border-[#1E2533] rounded-xl overflow-hidden">
+                <div className="px-4 py-2.5 bg-slate-50 dark:bg-[#0B0E14] border-b border-slate-200 dark:border-[#1E2533] flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-semibold text-[#0A1628] dark:text-slate-100">
                     Detected Template Blueprint ({uploadedFileMeta.blueprint.archiveFormat.toUpperCase()} · {uploadedFileMeta.blueprint.inspectionSource})
                   </div>
-                  <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono-tabular text-slate-600">
+                  <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono-tabular text-slate-600 dark:text-slate-400">
                     <span>Blocks: {uploadedFileMeta.blueprint.summary.totalNodes}</span>
                     <span>1. Constant: {uploadedFileMeta.blueprint.summary.constantCount ?? 0}</span>
                     <span>2. Changeable: {uploadedFileMeta.blueprint.summary.changeableCount ?? 0}</span>
                     <span>3. Replaceable: {uploadedFileMeta.blueprint.summary.replaceableCount ?? 0}</span>
                   </div>
                 </div>
-                <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
+                <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-[#1E2533]">
                   {uploadedFileMeta.blueprint.nodes.map((node, idx) => (
                     <div
                       key={node.nodeId}
-                      className="px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs hover:bg-slate-50/70"
+                      className="px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs hover:bg-slate-50/70 dark:hover:bg-[#0B0E14]"
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
-                          <span className="font-mono-tabular text-[11px] text-slate-400">
+                          <span className="font-mono-tabular text-[11px] text-slate-400 dark:text-slate-500">
                             #{idx + 1}
                           </span>
-                          <span className="text-[10px] uppercase font-mono-tabular px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded">
+                          <span className="text-[10px] uppercase font-mono-tabular px-1.5 py-0.5 bg-slate-100 dark:bg-[#0D1119] text-slate-600 dark:text-slate-300 border border-transparent dark:border-[#232B3A] rounded">
                             {node.kind === 'table_row' ? 'Table Row' : node.isListItem ? 'List Item' : 'Para'}
                           </span>
-                          <span className="text-slate-800 truncate">{node.text}</span>
+                          <span className="text-slate-800 dark:text-slate-200 truncate">{node.text}</span>
                         </div>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
@@ -1452,14 +1452,16 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                               role: e.target.value as TemplateSlotRole,
                             })
                           }
-                          className="px-2 py-1 text-[11px] border border-slate-300 rounded bg-white"
+                          className="px-2 py-1 text-[11px] border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100"
                         >
                           <option value="court_heading">Court Heading</option>
                           <option value="case_number">Case No.</option>
                           <option value="police_crime_particulars">Police / Crime Particulars</option>
+                          <option value="particulars_of_cause">Particulars of Cause / Order</option>
                           <option value="statutory_provisions">Statutory Provisions</option>
                           <option value="standard_cause_title_petitioner">Std Petitioner</option>
                           <option value="standard_cause_title_respondent">Std Respondent</option>
+                          <option value="cause_title_repeat">Repeated Cause Title</option>
                           <option value="elaborate_petitioner">Elaborate Petitioner</option>
                           <option value="elaborate_respondent">Elaborate Respondent</option>
                           <option value="chronology_heading">Chronology Heading</option>
@@ -1489,7 +1491,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                               lockMode: e.target.value as TemplateNodeLockMode,
                             })
                           }
-                          className="px-2 py-1 text-[11px] border border-slate-300 rounded bg-white"
+                          className="px-2 py-1 text-[11px] border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100"
                         >
                           <option value="auto">Auto Map</option>
                           <option value="keep_verbatim">Lock Verbatim</option>
@@ -1505,7 +1507,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
             <button
               type="submit"
               disabled={!uploadedFileMeta || isInspectingUpload}
-              className="px-4 py-2 text-xs font-medium bg-[#0A1628] disabled:opacity-50 text-white rounded-md"
+              className="px-4 py-2 text-xs font-medium bg-[#0A1628] dark:bg-[#C59B43] hover:bg-[#132644] dark:hover:bg-[#D4AE5D] disabled:opacity-50 text-white dark:text-black rounded-lg transition-colors"
             >
               Register Clone-Ready Master Template
             </button>
@@ -1526,15 +1528,15 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
 
       {/* TAB 3: SAVED FORMATS */}
       {activeTab === 'saved' && (
-        <section className="bg-white border border-slate-200 rounded-lg divide-y divide-slate-100">
+        <section className="bg-white dark:bg-[#07090D] border border-slate-200 dark:border-[#1E2533] rounded-xl divide-y divide-slate-100 dark:divide-[#1E2533]">
           <div className="px-5 py-4 flex items-center justify-between">
-            <h3 className="text-base font-semibold text-[#0A1628]">
+            <h3 className="text-base font-semibold text-[#0A1628] dark:text-slate-100">
               Saved Chamber Formats ({templates.length})
             </h3>
             <button
               type="button"
               onClick={handleStartBlankBuilder}
-              className="text-xs font-medium text-[#9A7020] hover:underline"
+              className="text-xs font-medium text-[#9A7020] dark:text-[#D4AE5D] hover:underline"
             >
               + Create Format in Builder
             </button>
@@ -1550,17 +1552,17 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
 
           {templates.length === 0 ? (
             <div className="p-8 text-center space-y-3">
-              <FileCode2 className="w-8 h-8 text-slate-300 mx-auto" />
-              <div className="text-sm font-medium text-[#0A1628]">
+              <FileCode2 className="w-8 h-8 text-slate-300 dark:text-slate-600 mx-auto" />
+              <div className="text-sm font-medium text-[#0A1628] dark:text-slate-100">
                 No formats created yet — clean slate ready for your instructions
               </div>
-              <p className="text-xs text-slate-500 max-w-md mx-auto">
+              <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
                 Upload a real filed .docx or .odt case template for exact archive cloning, or build a multi-part format in the LibreOffice-style Template Builder.
               </p>
               <button
                 type="button"
                 onClick={handleStartBlankBuilder}
-                className="px-4 py-2 text-xs font-medium bg-[#0A1628] text-white rounded-md"
+                className="px-4 py-2 text-xs font-medium bg-[#0A1628] dark:bg-[#C59B43] hover:bg-[#132644] dark:hover:bg-[#D4AE5D] text-white dark:text-black rounded-lg transition-colors"
               >
                 Open Template Builder
               </button>
@@ -1579,24 +1581,24 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                 >
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
-                      <span className="text-sm font-semibold text-[#0A1628]">{tpl.name}</span>
-                      <span className="text-[11px] font-mono-tabular text-slate-500">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                      <span className="text-sm font-semibold text-[#0A1628] dark:text-slate-100">{tpl.name}</span>
+                      <span className="text-[11px] font-mono-tabular text-slate-500 dark:text-slate-400">
                         v{tpl.version || 1} · Updated {modifiedStr}
                       </span>
                       {isBinaryArchive && (
-                        <span className="text-[11px] font-medium text-emerald-800">
+                        <span className="text-[11px] font-medium text-emerald-800 dark:text-emerald-400">
                           · {isOdt ? 'ODT Clone-Ready' : 'DOCX Clone-Ready'}
                         </span>
                       )}
                     </div>
-                    <div className="text-xs text-slate-600 mt-1">
+                    <div className="text-xs text-slate-600 dark:text-slate-300 mt-1">
                       {tpl.proceedingName} · {tpl.court} · {tpl.language}
                       {sig && sig.detectedFamily !== 'other'
                         ? ` · Blueprint Signal: ${sig.detectedFamily} (${sig.confidence})`
                         : ''}
                     </div>
-                    <div className="text-[11px] text-slate-500 mt-0.5 font-mono-tabular">
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 font-mono-tabular">
                       {tpl.documentStructure} · {tpl.formattingMeta.margins} · {tpl.formattingMeta.primaryFont}{' '}
                       {tpl.formattingMeta.fontSize}
                       {fp
@@ -1612,7 +1614,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                     <button
                       type="button"
                       onClick={() => handlePreviewTemplate(tpl)}
-                      className="px-2.5 py-1.5 text-xs font-medium border border-slate-300 bg-white hover:bg-slate-50 text-[#0A1628] rounded flex items-center gap-1 whitespace-nowrap shrink-0"
+                      className="px-2.5 py-1.5 text-xs font-medium border border-slate-300 dark:border-[#232B3A] bg-white dark:bg-[#0D1119] hover:bg-slate-50 dark:hover:bg-[#131926] text-[#0A1628] dark:text-slate-200 rounded-lg flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
                     >
                       <Eye className="w-3.5 h-3.5" />
                       Preview
@@ -1620,7 +1622,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                     <button
                       type="button"
                       onClick={() => handleOpenRenameModal(tpl)}
-                      className="px-2.5 py-1.5 text-xs font-medium border border-slate-300 bg-white hover:bg-slate-50 text-[#0A1628] rounded flex items-center gap-1 whitespace-nowrap shrink-0"
+                      className="px-2.5 py-1.5 text-xs font-medium border border-slate-300 dark:border-[#232B3A] bg-white dark:bg-[#0D1119] hover:bg-slate-50 dark:hover:bg-[#131926] text-[#0A1628] dark:text-slate-200 rounded-lg flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
                     >
                       <Edit3 className="w-3.5 h-3.5" />
                       Rename / Category
@@ -1628,7 +1630,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                     <button
                       type="button"
                       onClick={() => handleTriggerReplaceArchive(tpl)}
-                      className="px-2.5 py-1.5 text-xs font-medium border border-slate-300 bg-white hover:bg-slate-50 text-[#0A1628] rounded flex items-center gap-1 whitespace-nowrap shrink-0"
+                      className="px-2.5 py-1.5 text-xs font-medium border border-slate-300 dark:border-[#232B3A] bg-white dark:bg-[#0D1119] hover:bg-slate-50 dark:hover:bg-[#131926] text-[#0A1628] dark:text-slate-200 rounded-lg flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
                       title="Upload a new .docx/.odt file for this template (increments version)"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
@@ -1637,7 +1639,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                     <button
                       type="button"
                       onClick={() => handleOpenInWordStudio(tpl.id)}
-                      className="px-3 py-1.5 text-xs font-medium bg-[#0A1628] text-white rounded whitespace-nowrap shrink-0"
+                      className="px-3 py-1.5 text-xs font-medium bg-[#0A1628] dark:bg-[#C59B43] hover:bg-[#132644] dark:hover:bg-[#D4AE5D] text-white dark:text-black rounded-lg whitespace-nowrap shrink-0 transition-colors"
                     >
                       Edit as Word Format
                     </button>
@@ -1645,7 +1647,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                       <button
                         type="button"
                         onClick={() => handleOpenSavedBlueprintInspector(tpl)}
-                        className="px-2.5 py-1.5 text-xs font-medium border border-slate-300 bg-white hover:bg-slate-50 text-[#0A1628] rounded whitespace-nowrap shrink-0"
+                        className="px-2.5 py-1.5 text-xs font-medium border border-slate-300 dark:border-[#232B3A] bg-white dark:bg-[#0D1119] hover:bg-slate-50 dark:hover:bg-[#131926] text-[#0A1628] dark:text-slate-200 rounded-lg whitespace-nowrap shrink-0 transition-colors"
                       >
                         Inspect / Tag Slots
                       </button>
@@ -1653,7 +1655,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                       <button
                         type="button"
                         onClick={() => handleLoadTemplateIntoBuilder(tpl)}
-                        className="px-2.5 py-1.5 text-xs font-medium border border-slate-300 bg-white hover:bg-slate-50 text-[#0A1628] rounded whitespace-nowrap shrink-0"
+                        className="px-2.5 py-1.5 text-xs font-medium border border-slate-300 dark:border-[#232B3A] bg-white dark:bg-[#0D1119] hover:bg-slate-50 dark:hover:bg-[#131926] text-[#0A1628] dark:text-slate-200 rounded-lg whitespace-nowrap shrink-0 transition-colors"
                       >
                         Edit in Builder
                       </button>
@@ -1661,7 +1663,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                     <button
                       type="button"
                       onClick={() => handleDuplicateTemplate(tpl)}
-                      className="p-1.5 text-slate-500 hover:text-[#0A1628]"
+                      className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-[#0A1628] dark:hover:text-slate-100"
                       title="Duplicate Template"
                     >
                       <Copy className="w-4 h-4" />
@@ -1678,7 +1680,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                               : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
                           )
                         }
-                        className="px-2 py-1.5 text-xs border border-slate-300 rounded font-mono-tabular"
+                        className="px-2 py-1.5 text-xs border border-slate-300 dark:border-[#232B3A] bg-white dark:bg-[#0D1119] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#131926] rounded-lg font-mono-tabular transition-colors"
                       >
                         {isOdt ? '.odt' : '.docx'}
                       </button>
@@ -1686,7 +1688,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onDeleteTemplate(tpl.id)}
-                      className="p-1.5 text-slate-400 hover:text-red-600"
+                      className="p-1.5 text-slate-400 dark:text-slate-500 hover:text-red-600 dark:hover:text-red-400"
                       title="Delete Template"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -1701,46 +1703,46 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
 
       {/* Modal: Saved Template Blueprint Slot Inspector */}
       {inspectingSavedTpl && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-lg max-w-4xl w-full max-h-[88vh] flex flex-col">
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 dark:bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-[#07090D] border border-slate-200 dark:border-[#232B3A] rounded-xl max-w-4xl w-full max-h-[88vh] flex flex-col">
+            <div className="px-5 py-4 border-b border-slate-200 dark:border-[#1E2533] flex items-center justify-between gap-3">
               <div>
-                <h3 className="text-base font-semibold text-[#0A1628]">
+                <h3 className="text-base font-semibold text-[#0A1628] dark:text-slate-100">
                   Template Slot Blueprint — {inspectingSavedTpl.name}
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                   Adjust which paragraphs or table rows get replaced, repeated, locked verbatim, or deleted during backend cloning.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setInspectingSavedTpl(null)}
-                className="text-xs text-slate-500 hover:text-slate-800 px-2 py-1"
+                className="text-xs text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 px-2 py-1"
               >
                 Close
               </button>
             </div>
-            <div className="overflow-y-auto flex-1 divide-y divide-slate-100 p-2">
+            <div className="overflow-y-auto flex-1 divide-y divide-slate-100 dark:divide-[#1E2533] p-2">
               {(inspectingSavedTpl.blueprint?.nodes || []).map((node, idx) => (
                 <div
                   key={node.nodeId}
-                  className="px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs hover:bg-slate-50"
+                  className="px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs hover:bg-slate-50 dark:hover:bg-[#0B0E14] rounded-lg"
                 >
                   <div className="min-w-0 flex-1 flex items-center gap-2">
-                    <span className="font-mono-tabular text-[11px] text-slate-400">
+                    <span className="font-mono-tabular text-[11px] text-slate-400 dark:text-slate-500">
                       #{idx + 1}
                     </span>
-                    <span className="text-[11px] text-slate-500 uppercase">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 uppercase">
                       {node.kind === 'table_row' ? 'Row' : node.isListItem ? 'List' : 'Para'}
                     </span>
-                    <span className="text-[11px] font-medium text-[#0A1628] whitespace-nowrap shrink-0">
+                    <span className="text-[11px] font-medium text-[#0A1628] dark:text-[#D4AE5D] whitespace-nowrap shrink-0">
                       · {(node.category || inferSlotCategory(node.role, node.lockMode)) === 'constant'
                         ? '1. Constant'
                         : (node.category || inferSlotCategory(node.role, node.lockMode)) === 'changeable'
                           ? '2. Changeable'
                           : '3. Replaceable'}
                     </span>
-                    <span className="text-slate-800 truncate">{node.text}</span>
+                    <span className="text-slate-800 dark:text-slate-200 truncate">{node.text}</span>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
                     <select
@@ -1774,14 +1776,16 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                           };
                         });
                       }}
-                      className="px-2 py-1 text-[11px] border border-slate-300 rounded bg-white"
+                      className="px-2 py-1 text-[11px] border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100"
                     >
                       <option value="court_heading">Court Heading</option>
                       <option value="case_number">Case No.</option>
                       <option value="police_crime_particulars">Police / Crime Particulars</option>
+                      <option value="particulars_of_cause">Particulars of Cause / Order</option>
                       <option value="statutory_provisions">Statutory Provisions</option>
                       <option value="standard_cause_title_petitioner">Std Petitioner</option>
                       <option value="standard_cause_title_respondent">Std Respondent</option>
+                      <option value="cause_title_repeat">Repeated Cause Title</option>
                       <option value="elaborate_petitioner">Elaborate Petitioner</option>
                       <option value="elaborate_respondent">Elaborate Respondent</option>
                       <option value="chronology_heading">Chronology Heading</option>
@@ -1830,7 +1834,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                           };
                         });
                       }}
-                      className="px-2 py-1 text-[11px] border border-slate-300 rounded bg-white"
+                      className="px-2 py-1 text-[11px] border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100"
                     >
                       <option value="auto">Auto Map</option>
                       <option value="keep_verbatim">Lock Verbatim</option>
@@ -1840,18 +1844,18 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                 </div>
               ))}
             </div>
-            <div className="px-5 py-3 border-t border-slate-200 flex items-center justify-end gap-2">
+            <div className="px-5 py-3 border-t border-slate-200 dark:border-[#1E2533] flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setInspectingSavedTpl(null)}
-                className="px-3.5 py-1.5 text-xs border border-slate-300 rounded"
+                className="px-3.5 py-1.5 text-xs border border-slate-300 dark:border-[#232B3A] bg-white dark:bg-[#0D1119] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#131926] rounded-lg"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={handleSaveSavedBlueprintChanges}
-                className="px-4 py-1.5 text-xs font-medium bg-[#0A1628] text-white rounded"
+                className="px-4 py-1.5 text-xs font-medium bg-[#0A1628] dark:bg-[#C59B43] hover:bg-[#132644] dark:hover:bg-[#D4AE5D] text-white dark:text-black rounded-lg transition-colors"
               >
                 Save Slot Blueprint
               </button>
@@ -1862,34 +1866,34 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
 
       {/* Modal: Rename & Recategorize Master Template */}
       {renamingTpl && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 dark:bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
           <form
             onSubmit={handleSaveRenameModal}
-            className="bg-white border border-slate-200 rounded-lg max-w-lg w-full p-5 space-y-4"
+            className="bg-white dark:bg-[#07090D] border border-slate-200 dark:border-[#232B3A] rounded-xl max-w-lg w-full p-5 space-y-4"
           >
             <div>
-              <h3 className="text-base font-semibold text-[#0A1628]">
+              <h3 className="text-base font-semibold text-[#0A1628] dark:text-slate-100">
                 Rename &amp; Categorize Master Template
               </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 Assign the primary proceeding type and any compatible proceeding types for this independent template.
               </p>
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Template Name</label>
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Template Name</label>
               <input
                 type="text"
                 required
                 value={renameName}
                 onChange={(e) => setRenameName(e.target.value)}
-                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md"
+                className="w-full px-3 py-2 text-xs border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100"
               />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                   Primary Proceeding Type
                 </label>
                 <select
@@ -1901,7 +1905,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                       setRenameCompatIds((prev) => [id, ...prev]);
                     }
                   }}
-                  className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-md bg-white"
+                  className="w-full px-2.5 py-2 text-xs border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100"
                 >
                   {proceedings.map((cat) => (
                     <optgroup key={cat.id} label={cat.name}>
@@ -1915,11 +1919,11 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Language</label>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Language</label>
                 <select
                   value={renameLanguage}
                   onChange={(e) => setRenameLanguage(e.target.value as DraftLanguage)}
-                  className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-md bg-white"
+                  className="w-full px-2.5 py-2 text-xs border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100"
                 >
                   <option value="English">English</option>
                   <option value="Hindi">Hindi</option>
@@ -1928,11 +1932,11 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Court</label>
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Court</label>
               <select
                 value={renameCourt}
                 onChange={(e) => setRenameCourt(e.target.value)}
-                className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-md bg-white"
+                className="w-full px-2.5 py-2 text-xs border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100"
               >
                 {MADHYA_PRADESH_COURTS.map((c) => (
                   <option key={c} value={c}>
@@ -1943,10 +1947,10 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                 Also Compatible With (Optional)
               </label>
-              <div className="max-h-32 overflow-y-auto border border-slate-200 rounded p-2 space-y-1 text-xs">
+              <div className="max-h-32 overflow-y-auto border border-slate-200 dark:border-[#1E2533] rounded-lg p-2 space-y-1 text-xs bg-white dark:bg-[#0B0E14] text-slate-700 dark:text-slate-300">
                 {allProceedings.map((item) => (
                   <label key={item.id} className="flex items-center gap-2 cursor-pointer">
                     <input
@@ -1967,17 +1971,17 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-[#1E2533]">
               <button
                 type="button"
                 onClick={() => setRenamingTpl(null)}
-                className="px-3.5 py-1.5 text-xs border border-slate-300 rounded"
+                className="px-3.5 py-1.5 text-xs border border-slate-300 dark:border-[#232B3A] bg-white dark:bg-[#0D1119] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#131926] rounded-lg"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="px-4 py-1.5 text-xs font-medium bg-[#0A1628] text-white rounded"
+                className="px-4 py-1.5 text-xs font-medium bg-[#0A1628] dark:bg-[#C59B43] hover:bg-[#132644] dark:hover:bg-[#D4AE5D] text-white dark:text-black rounded-lg transition-colors"
               >
                 Save Changes
               </button>
@@ -1988,25 +1992,25 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
 
       {/* Modal: Template Archive Preview */}
       {previewModalTpl && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-lg max-w-4xl w-full max-h-[88vh] flex flex-col">
-            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 dark:bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-[#07090D] border border-slate-200 dark:border-[#232B3A] rounded-xl max-w-4xl w-full max-h-[88vh] flex flex-col overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 dark:border-[#1E2533] flex items-center justify-between">
               <div>
-                <h3 className="text-base font-semibold text-[#0A1628]">{previewModalTpl.name}</h3>
-                <p className="text-xs text-slate-500">{previewModalTpl.subtitle}</p>
+                <h3 className="text-base font-semibold text-[#0A1628] dark:text-slate-100">{previewModalTpl.name}</h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">{previewModalTpl.subtitle}</p>
               </div>
               <button
                 type="button"
                 onClick={() => setPreviewModalTpl(null)}
-                className="px-3 py-1 text-xs border border-slate-300 rounded text-slate-700"
+                className="px-3 py-1 text-xs border border-slate-300 dark:border-[#232B3A] bg-white dark:bg-[#0D1119] rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#131926]"
               >
                 Close
               </button>
             </div>
             <div
-              className="flex-1 overflow-y-auto p-6 bg-slate-50 text-sm leading-relaxed"
+              className="flex-1 overflow-y-auto p-6 bg-slate-50 dark:bg-[#05070A] text-sm leading-relaxed"
               dangerouslySetInnerHTML={{
-                __html: `<div class="bg-white border border-slate-200 p-8 shadow-sm max-w-3xl mx-auto">${previewModalTpl.html}</div>`,
+                __html: `<div class="bg-white text-[#111827] border border-slate-200 p-8 shadow-sm max-w-3xl mx-auto">${previewModalTpl.html}</div>`,
               }}
             />
           </div>

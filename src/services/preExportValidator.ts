@@ -1,7 +1,10 @@
 import {
   CaseMatter,
+  CloneEditOperation,
   MasterTemplate,
   PreExportValidationReport,
+  SecuritySettings,
+  TemplateBlueprintNode,
   TemplateClonePlan,
   TemplateProceedingFamily,
   ValidationCheckResult,
@@ -20,6 +23,7 @@ export interface RunPreExportValidationParams {
   plan?: TemplateClonePlan | null;
   renderedText?: string;
   integrity?: CloneExportIntegrityReport | null;
+  settings?: SecuritySettings | null;
 }
 
 export function inferProceedingFamilyFromMatter(matter: CaseMatter): TemplateProceedingFamily {
@@ -114,12 +118,150 @@ function collectPlanEmittedText(plan?: TemplateClonePlan | null): string {
   return chunks.join('\n');
 }
 
+function buildMatterCorpus(
+  matter: CaseMatter,
+  settings?: SecuritySettings | null
+): string {
+  const parts: string[] = [
+    matter.title,
+    matter.caseNumber,
+    matter.court,
+    matter.proceedingName,
+    matter.policeStationCrimeNo,
+    matter.statutoryProvisions,
+    matter.relevantDates,
+    matter.briefOfCase || '',
+    matter.facts,
+    matter.grounds,
+    matter.prayer,
+    matter.interimRelief || '',
+    matter.applicantDetails,
+    matter.respondentDetails,
+    settings?.advocateName || '',
+    settings?.enrollmentNo || '',
+    settings?.chamberLocation || '',
+  ];
+  for (const p of matter.petitioners || []) {
+    parts.push(p.name, p.relationName || '', p.designation || '', p.address || '');
+  }
+  for (const r of matter.respondents || []) {
+    parts.push(r.name, r.relationName || '', r.designation || '', r.address || '');
+  }
+  for (const ev of matter.chronologyEvents || []) {
+    parts.push(ev.date, ev.particulars);
+  }
+  for (const anx of matter.annexures || []) {
+    parts.push(anx.label, anx.description, anx.date || '');
+  }
+  return parts.join(' ').toLowerCase();
+}
+
+const GENERIC_LEGAL_WORDS = new Set([
+  'high', 'court', 'judicature', 'madhya', 'pradesh', 'state', 'india', 'union',
+  'jabalpur', 'indore', 'gwalior', 'bench', 'principal', 'seat',
+  'petitioner', 'petitioners', 'applicant', 'applicants', 'appellant', 'appellants',
+  'revisionist', 'respondent', 'respondents', 'non', 'versus', 'against',
+  'counsel', 'advocate', 'senior', 'learned', 'government', 'public', 'prosecutor',
+  'deponent', 'verification', 'verified', 'affidavit', 'index', 'list', 'documents',
+  'annexure', 'annexures', 'original', 'copy', 'true', 'certified', 'vakalatnama',
+  'fee', 'memo', 'appearance', 'petition', 'writ', 'bail', 'application',
+  'criminal', 'civil', 'appeal', 'revision', 'misc', 'mcrc', 'article', 'constitution',
+  'section', 'under', 'bnss', 'crpc', 'bns', 'ipc', 'cpc', 'bharatiya', 'nagarik',
+  'suraksha', 'sanhita', 'penal', 'code', 'procedure', 'subject', 'matter', 'brief',
+  'facts', 'grounds', 'prayer', 'particulars', 'cause', 'order', 'impugned', 'delay',
+  'remedies', 'exhausted', 'interim', 'relief', 'prayed', 'caveat', 'notice', 'lodging',
+  'nil', 'none', 'not', 'applicable', 'the', 'and', 'for', 'through', 'with', 'from',
+  'that', 'this', 'his', 'her', 'its', 'above', 'named', 'aged', 'about', 'years',
+  'old', 'occupation', 'service', 'private', 'business', 'house', 'resident',
+  'police', 'station', 'district', 'tahsil', 'tehsil', 'dated', 'date', 'crime',
+  'case', 'hon', 'ble', 'honble', 'shri', 'smt', 'kumari', 'secretary', 'home',
+  'magistrate', 'collector', 'commissioner', 'superintendent', 'director',
+]);
+
+function extractOldCaseLeakTokens(
+  bpNodes: TemplateBlueprintNode[],
+  matterCorpus: string
+): string[] {
+  const candidateRoles = new Set([
+    'elaborate_petitioner',
+    'elaborate_respondent',
+    'standard_cause_title_petitioner',
+    'standard_cause_title_respondent',
+    'cause_title_repeat',
+    'particulars_of_cause',
+    'police_crime_particulars',
+    'brief_of_case',
+    'chronology_row',
+    'annexure_row',
+    'case_number',
+    'fact_paragraph',
+    'affidavit_deponent',
+  ]);
+
+  const isGenericPhrase = (phrase: string): boolean => {
+    const words = phrase
+      .toLowerCase()
+      .split(/\s+/)
+      .filter((w) => w.length >= 2);
+    return words.length > 0 && words.every((w) => GENERIC_LEGAL_WORDS.has(w));
+  };
+
+  const candidates = new Set<string>();
+  for (const node of bpNodes) {
+    if (node.lockMode === 'keep_verbatim') continue;
+    if (!candidateRoles.has(node.role)) continue;
+    const text = (node.text || '').trim();
+    if (!text) continue;
+
+    // 1. Multi-word Proper Names / Institutions (Title Case or ALL CAPS)
+    const titleMatches = text.match(/\b[A-Z][a-z]{2,}(?:\s+[A-Z][a-z]{2,}){1,2}\b/g) || [];
+    const upperMatches = text.match(/\b[A-Z]{3,}(?:\s+[A-Z]{3,}){1,2}\b/g) || [];
+    for (const nm of [...titleMatches, ...upperMatches]) {
+      const clean = nm.trim();
+      if (isGenericPhrase(clean)) continue;
+      if (!matterCorpus.includes(clean.toLowerCase())) {
+        candidates.add(clean);
+      }
+    }
+
+    // 2. Old slash dispatch / order / crime numbers (e.g., 3803/Sthapna/2025, 112/2026)
+    const slashNumbers = text.match(/\b\d{2,}\/[A-Za-z0-9\/.-]{2,}\b/g) || [];
+    for (const sn of slashNumbers) {
+      if (!matterCorpus.includes(sn.toLowerCase())) {
+        candidates.add(sn);
+      }
+    }
+
+    // 3. Prior variable DD.MM.YYYY dates from case-specific slots
+    if (
+      [
+        'particulars_of_cause',
+        'police_crime_particulars',
+        'brief_of_case',
+        'chronology_row',
+        'annexure_row',
+        'case_number',
+      ].includes(node.role)
+    ) {
+      const oldDates = text.match(/\b\d{2}[./-]\d{2}[./-]\d{4}\b/g) || [];
+      for (const dt of oldDates) {
+        if (!matterCorpus.includes(dt.toLowerCase())) {
+          candidates.add(dt);
+        }
+      }
+    }
+  }
+
+  return Array.from(candidates);
+}
+
 export function runPreExportValidation({
   matter,
   template,
   plan,
   renderedText,
   integrity,
+  settings,
 }: RunPreExportValidationParams): PreExportValidationReport {
   const checks: ValidationCheckResult[] = [];
   const matterFamily = inferProceedingFamilyFromMatter(matter);
@@ -128,6 +270,7 @@ export function runPreExportValidation({
   const ops = plan?.operations || [];
   const bpNodes = template?.blueprint?.nodes || [];
   const nodeById = new Map(bpNodes.map((n) => [n.nodeId, n]));
+  const matterCorpus = buildMatterCorpus(matter, settings);
 
   // 1. Proceeding & Template Compatibility
   if (!template) {
@@ -269,7 +412,6 @@ export function runPreExportValidation({
     const items = op.repeatedItems || op.repeatedRows?.map((r) => r.join(' ')) || [];
     checkRepeatedDup(items, op.role.includes('petitioner') ? 'petitioner' : 'respondent');
   }
-  // Check adjacent standard cause title operations in the same xmlPart/table don't both emit identical replacements
   for (let i = 1; i < ops.length; i++) {
     const prev = ops[i - 1];
     const curr = ops[i];
@@ -375,14 +517,33 @@ export function runPreExportValidation({
   const includeChrono = (matter.draftingMode || 'new_case') === 'new_case' && Boolean(matter.includeChronology);
   const includeBrief = Boolean(matter.includeBriefOfCase) && Boolean(matter.briefOfCase?.trim());
   const hasInterimText = Boolean(matter.interimRelief?.trim());
+  const isNilInterimOp = (o: CloneEditOperation): boolean => {
+    const txt = (
+      o.newText ??
+      (o.repeatedRows ? o.repeatedRows.flat().join(' ') : o.originalText) ??
+      ''
+    ).trim();
+    return /^(?:NIL|NONE|N\/A|NOT\s+APPLICABLE|-+)$/i.test(txt);
+  };
   let optError = '';
   if (plan) {
     if (!includeChrono && ops.some((o) => (o.role === 'chronology_row' || o.role === 'chronology_heading') && o.action !== 'delete')) {
       optError = 'Chronology is disabled but chronology blocks remain in clone plan.';
-    } else if (!includeBrief && ops.some((o) => (o.role === 'brief_of_case' || o.role === 'brief_heading') && o.action !== 'delete')) {
+    } else if (
+      !includeBrief &&
+      ops.some(
+        (o) =>
+          (o.role === 'brief_of_case' || o.role === 'brief_heading') &&
+          o.action !== 'delete' &&
+          o.kind !== 'table_row'
+      )
+    ) {
       optError = 'Brief of the Case is disabled/empty but brief blocks remain active in clone plan.';
-    } else if (!hasInterimText && ops.some((o) => o.role === 'interim_relief' && o.action !== 'delete')) {
-      optError = 'Interim Relief is empty but interim relief blocks were not deleted.';
+    } else if (
+      !hasInterimText &&
+      ops.some((o) => o.role === 'interim_relief' && o.action !== 'delete' && !isNilInterimOp(o))
+    ) {
+      optError = 'Interim Relief is empty but non-NIL interim relief text remains in clone plan.';
     }
   }
   checks.push({
@@ -394,23 +555,53 @@ export function runPreExportValidation({
     detail: optError || 'Optional Brief of Case, Chronology, and Interim Relief toggles are honored.',
   });
 
-  // 11. Zero Leaked Old-Case Facts
-  const keptVariableRoles = ops.filter(
-    (o) =>
-      o.action === 'keep' &&
-      nodeById.get(o.nodeId)?.lockMode !== 'keep_verbatim' &&
-      ['fact_paragraph', 'ground_paragraph', 'case_number', 'police_crime_particulars', 'prayer', 'affidavit_deponent', 'affidavit_verification'].includes(o.role)
-  );
+  // 11. Zero Leaked Old-Case Facts (Template Old-Data Leak Scanner)
+  const emittedLower = emittedText.toLowerCase();
+  const leakCandidates = extractOldCaseLeakTokens(bpNodes, matterCorpus);
+  const leakedTokens = leakCandidates.filter((tok) => {
+    const lowerTok = tok.toLowerCase();
+    return emittedLower.includes(lowerTok);
+  });
+  const keptOldVariableOps = ops.filter((o) => {
+    if (o.action !== 'keep') return false;
+    if (nodeById.get(o.nodeId)?.lockMode === 'keep_verbatim') return false;
+    if (
+      ![
+        'fact_paragraph',
+        'ground_paragraph',
+        'case_number',
+        'police_crime_particulars',
+        'particulars_of_cause',
+        'brief_of_case',
+        'prayer',
+        'affidavit_deponent',
+        'cause_title_repeat',
+        'elaborate_petitioner',
+        'elaborate_respondent',
+      ].includes(o.role)
+    ) {
+      return false;
+    }
+    const orig = (o.originalText || '').trim();
+    if (orig.length < 18 || /^(?:NIL|NONE|N\/A|VERSUS|VS\.?|VERIFICATION)$/i.test(orig)) {
+      return false;
+    }
+    return !matterCorpus.includes(orig.toLowerCase().slice(0, 24));
+  });
+
+  const hasOldCaseLeak = leakedTokens.length > 0 || keptOldVariableOps.length > 0;
   checks.push({
     id: 'zero_leaked_old_facts',
     number: 11,
     label: 'Zero Leaked Old-Case Facts',
-    status: keptVariableRoles.length > 0 ? 'warning' : 'pass',
-    blocking: false,
+    status: hasOldCaseLeak ? 'fail' : 'pass',
+    blocking: hasOldCaseLeak,
     detail:
-      keptVariableRoles.length > 0
-        ? `${keptVariableRoles.length} variable template block(s) (${keptVariableRoles.map((o) => o.role).slice(0, 3).join(', ')}) are still set to "keep". Verify none contain prior-case data.`
-        : 'All case-specific variable slots are mapped for replacement or deletion.',
+      leakedTokens.length > 0
+        ? `Prior-case details from sample template leaked into output: ${leakedTokens.slice(0, 5).join(', ')}`
+        : keptOldVariableOps.length > 0
+          ? `${keptOldVariableOps.length} variable template block(s) (${keptOldVariableOps.map((o) => o.role).slice(0, 3).join(', ')}) are still set to "keep" with prior-case text.`
+          : 'Zero prior-case names, dates, order numbers, or variable template facts leaked.',
   });
 
   // 12. XML & Archive Integrity
@@ -451,7 +642,7 @@ export function runPreExportValidation({
         : 'Template page layout & section properties intact.',
   });
 
-  // 14. Unresolved Placeholders & Redaction Tokens
+  // 14. Unresolved Placeholders, Empty Markers & Dummy Tokens (Blocking)
   const unresolvedMustache = Array.from(new Set(emittedText.match(/\{\{[A-Z0-9_]+\}\}/g) || []));
   const lingeringRedactionTokens = Array.from(
     new Set(
@@ -460,30 +651,36 @@ export function runPreExportValidation({
       ) || []
     )
   );
-  const advocatePlaceholders = Array.from(
+  const bracketPlaceholders = Array.from(
     new Set(
       emittedText.match(
-        /\[(?:PARTICULARS\s+REQUIRED[^\]]*|FULL\s+NAME\s+REQUIRED|STATUTORY\s+PROVISIONS|POLICE\s+STATION[^\]]*|FACTS\s+TO\s+BE\s+ENTERED|GROUNDS\s+TO\s+BE\s+ENTERED|PRAYER\s+CLAUSE\s+TO\s+BE\s+ENTERED)\]/g
+        /\[(?:PARTICULARS\s+REQUIRED[^\]]*|FULL\s+NAME\s+REQUIRED|STATUTORY\s+PROVISIONS|POLICE\s+STATION[^\]]*|FACTS\s+TO\s+BE\s+ENTERED|GROUNDS\s+TO\s+BE\s+ENTERED|PRAYER\s+CLAUSE\s+TO\s+BE\s+ENTERED|SUBJECT\s+MATTER\s+IN\s+BRIEF\s+REQUIRED|IMPUGNED\s+ORDER\s*\/\s*CAUSE\s+PARTICULARS\s+REQUIRED|CHRONOLOGY\s+EVENTS\s+REQUIRED|DATE|PARTICULARS|DEPONENT\s+NAME|Address|PLACE|NAME|CASE\s+NO\.?|ADVOCATE[^\]]*|COURT[^\]]*)\]/gi
       ) || []
     )
   );
+  const emptyListMarkers = Array.from(
+    new Set(emittedText.match(/\bNo\s+Annexures\s+Listed\b/gi) || [])
+  );
+  const dummyXyzTokens = Array.from(new Set(emittedText.match(/\bxyz\b/gi) || []));
 
-  const hasHardPlaceholderFail = unresolvedMustache.length > 0 || lingeringRedactionTokens.length > 0;
+  const allUnresolved = [
+    ...unresolvedMustache,
+    ...lingeringRedactionTokens,
+    ...bracketPlaceholders,
+    ...emptyListMarkers,
+    ...dummyXyzTokens,
+  ];
+  const hasUnresolvedFail = allUnresolved.length > 0;
+
   checks.push({
     id: 'unresolved_placeholders',
     number: 14,
-    label: 'Unresolved Placeholders & Redaction Tokens',
-    status: hasHardPlaceholderFail
-      ? 'fail'
-      : advocatePlaceholders.length > 0
-        ? 'warning'
-        : 'pass',
-    blocking: hasHardPlaceholderFail,
-    detail: hasHardPlaceholderFail
-      ? `Found unresolved template/redaction token(s): ${[...unresolvedMustache, ...lingeringRedactionTokens].slice(0, 4).join(', ')}`
-      : advocatePlaceholders.length > 0
-        ? `Draft contains ${advocatePlaceholders.length} unfilled advocate placeholder(s): ${advocatePlaceholders.slice(0, 3).join(', ')}`
-        : 'Zero unresolved template tokens or leaked redaction markers.',
+    label: 'Unresolved Placeholders & Dummy Tokens',
+    status: hasUnresolvedFail ? 'fail' : 'pass',
+    blocking: hasUnresolvedFail,
+    detail: hasUnresolvedFail
+      ? `Found unresolved placeholder / dummy token(s): ${allUnresolved.slice(0, 5).join(', ')}`
+      : 'Zero unresolved placeholders, redaction tokens, or dummy "xyz" markers.',
   });
 
   const blockingErrors = checks.filter((c) => c.status === 'fail' && c.blocking);

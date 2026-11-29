@@ -31,9 +31,34 @@ YOU MUST STRICTLY OBEY THESE 13 PERMANENT AI DRAFTING RULES:
 NOTE ON REDACTION: If the input contains redaction tokens such as [APPLICANT_1], [RESPONDENT_1], [CRIME_NO_REDACTED], [PS_REDACTED], or [ADDRESS_REDACTED], preserve those exact tokens verbatim in the generated pleading so the local chamber application can restore original client particulars offline.
 `.trim();
 
-function createGeminiClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+type AiKeySource = 'chamber_app' | 'server_env' | 'none';
+
+function resolveApiKeySource(
+  req?: express.Request,
+  explicitKey?: string
+): { apiKey?: string; source: AiKeySource } {
+  const cleanedExplicit = typeof explicitKey === 'string' ? explicitKey.trim() : '';
+  if (cleanedExplicit && cleanedExplicit !== 'MY_GEMINI_API_KEY') {
+    return { apiKey: cleanedExplicit, source: 'chamber_app' };
+  }
+
+  const headerRaw = req?.header('x-gemini-api-key');
+  const cleanedHeader = typeof headerRaw === 'string' ? headerRaw.trim() : '';
+  if (cleanedHeader && cleanedHeader !== 'MY_GEMINI_API_KEY') {
+    return { apiKey: cleanedHeader, source: 'chamber_app' };
+  }
+
+  const envKey = process.env.GEMINI_API_KEY?.trim();
+  if (envKey && envKey !== 'MY_GEMINI_API_KEY') {
+    return { apiKey: envKey, source: 'server_env' };
+  }
+
+  return { source: 'none' };
+}
+
+function createGeminiClient(req?: express.Request, explicitKey?: string): GoogleGenAI | null {
+  const { apiKey } = resolveApiKeySource(req, explicitKey);
+  if (!apiKey) {
     return null;
   }
   return new GoogleGenAI({
@@ -50,22 +75,66 @@ export function createApiApp(): express.Express {
   const app = express();
   app.use(express.json({ limit: '30mb' }));
 
-  app.get('/api/health', (_req, res) => {
-    const apiKey = process.env.GEMINI_API_KEY?.trim();
-    const aiConfigured = Boolean(apiKey && apiKey !== 'MY_GEMINI_API_KEY');
+  app.get('/api/health', (req, res) => {
+    const { apiKey, source } = resolveApiKeySource(req);
+    const aiConfigured = Boolean(apiKey);
     res.json({
       status: 'ok',
       aiConfigured,
+      keySource: source,
       mode: process.env.NODE_ENV === 'production' ? 'production' : 'development',
     });
   });
 
+  app.post('/api/ai/verify-key', async (req, res) => {
+    const candidateKey = typeof req.body?.apiKey === 'string' ? req.body.apiKey : undefined;
+    const { apiKey, source } = resolveApiKeySource(req, candidateKey);
+    if (!apiKey) {
+      res.status(400).json({
+        ok: false,
+        keySource: 'none',
+        error: 'Enter a Gemini API key in Chamber Setup or configure GEMINI_API_KEY on the server.',
+      });
+      return;
+    }
+
+    const ai = createGeminiClient(req, candidateKey);
+    if (!ai) {
+      res.status(400).json({
+        ok: false,
+        keySource: 'none',
+        error: 'The supplied API key could not be initialized.',
+      });
+      return;
+    }
+
+    try {
+      await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: 'Reply with OK',
+      });
+      res.json({
+        ok: true,
+        model: 'gemini-4-hydrogen',
+        keySource: source,
+      });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Unable to verify Gemini API key.';
+      const status = /401|403|api[_ ]?key|unauthorized|permission/i.test(message) ? 401 : 502;
+      res.status(status).json({
+        ok: false,
+        keySource: source,
+        error: `Gemini API key verification failed: ${message}`,
+      });
+    }
+  });
+
   app.post('/api/ai/draft', async (req, res) => {
-    const ai = createGeminiClient();
+    const ai = createGeminiClient(req);
     if (!ai) {
       res.status(503).json({
         error:
-          'Cloud AI key is not configured on the server. Use the Offline Structured Draft Compiler or configure GEMINI_API_KEY in your server environment variables.',
+          'Cloud AI key is not configured. Open Customize Chamber → AI Engine & API Setup to enter your Gemini API key, or use the Offline Structured Draft Compiler.',
       });
       return;
     }
@@ -204,11 +273,11 @@ ${payload.advocateInstructions || 'None'}
   });
 
   app.post('/api/ai/refine-rough', async (req, res) => {
-    const ai = createGeminiClient();
+    const ai = createGeminiClient(req);
     if (!ai) {
       res.status(503).json({
         error:
-          'Cloud AI key is not configured on the server. Use Offline Arrange & Clean or configure GEMINI_API_KEY in your server environment variables.',
+          'Cloud AI key is not configured. Add your Gemini API key in Customize Chamber → AI Engine & API Setup, or use Offline Arrange & Clean.',
       });
       return;
     }
@@ -336,11 +405,11 @@ STRICT RULES:
   });
 
   app.post('/api/ai/brief', async (req, res) => {
-    const ai = createGeminiClient();
+    const ai = createGeminiClient(req);
     if (!ai) {
       res.status(503).json({
         error:
-          'Cloud AI key is not configured on the server. Enter the Brief of the Case manually or configure GEMINI_API_KEY.',
+          'Cloud AI key is not configured. Enter the Brief of the Case manually or add your Gemini API key in Customize Chamber → AI Engine & API Setup.',
       });
       return;
     }
@@ -447,16 +516,18 @@ REQUIREMENTS:
       const inspected = await inspectTemplateArchive(buffer, String(fileName));
       let blueprint = inspected.blueprint;
 
-      const ai = useAI !== false ? createGeminiClient() : null;
+      const ai = useAI !== false ? createGeminiClient(req) : null;
       if (ai && blueprint.nodes.length > 0) {
         try {
           const validRoles: TemplateSlotRole[] = [
             'court_heading',
             'case_number',
             'police_crime_particulars',
+            'particulars_of_cause',
             'statutory_provisions',
             'standard_cause_title_petitioner',
             'standard_cause_title_respondent',
+            'cause_title_repeat',
             'elaborate_petitioner',
             'elaborate_respondent',
             'chronology_heading',
@@ -498,7 +569,7 @@ REQUIREMENTS:
               contents: `Classify each structural block (chunk ${Math.floor(offset / CHUNK_SIZE) + 1}, indices ${offset + 1}..${offset + chunk.length} of ${blueprint.nodes.length}) of this real Indian High Court / Subordinate Court petition template into its exact legal slot role.\n\nTEMPLATE BLOCKS:\n${JSON.stringify(outline)}`,
               config: {
                 systemInstruction:
-                  'You are inspecting a real Indian court petition/application template (.docx/.odt). Return nodeId and role from the allowed enum. Keep static headings ("VERSUS", "FACTS OF THE CASE", "GROUNDS", "PRAYER", "VERIFICATION", table header rows like "S.No. | Date | Event") as keep_verbatim (or brief_heading / facts_heading / grounds_heading / chronology_heading / affidavit_heading where appropriate). Classify old-case variable blocks so they will be replaced/cloned cleanly: Crime No./Police Station/Arrest/Custody rows -> police_crime_particulars; Statutory section/article lines -> statutory_provisions; Cause title party lines/rows -> standard_cause_title_petitioner / standard_cause_title_respondent / elaborate_petitioner / elaborate_respondent; Brief of the Case / Brief Background summary paragraphs -> brief_of_case; Narrative facts -> fact_paragraph; Legal grounds -> ground_paragraph; Interim stay clauses -> interim_relief; Final relief clauses -> prayer; Place/Date/Counsel lines -> counsel_signoff; "I, <Name>, S/o..." -> affidavit_deponent; "I, <Name>, do hereby verify..." -> affidavit_verification; Chronology data rows -> chronology_row; Index/Annexure data rows -> annexure_row.',
+                  'You are inspecting a real Indian court petition/application template (.docx/.odt). Return nodeId and role from the allowed enum. Keep static headings ("VERSUS", "FACTS OF THE CASE", "GROUNDS", "8. INTERIM ORDER...", "PRAYER", "VERIFICATION", table header rows like "S.No. | Date | Event") and fixed Index document rows ("Vakalatnama", "Court Fee", "Memo of Petition") as keep_verbatim (or brief_heading / facts_heading / grounds_heading / chronology_heading / affidavit_heading where appropriate). NEVER assign chronology_row or annexure_row to plain paragraphs (only table rows). Classify old-case variable blocks so they will be replaced/cloned cleanly: Crime No./Police Station/Arrest/Custody rows -> police_crime_particulars; Particulars of the cause/impugned order date/number/authority rows -> particulars_of_cause; Statutory section/article lines -> statutory_provisions; Cause title party lines/rows -> standard_cause_title_petitioner / standard_cause_title_respondent / elaborate_petitioner / elaborate_respondent; Repeated cause title lines on Index/Chronology/Affidavit/List of Documents pages -> cause_title_repeat; Subject Matter in Brief / Brief of the Case summary paragraphs -> brief_of_case; Narrative facts -> fact_paragraph; Legal grounds -> ground_paragraph; Interim stay clauses or NIL under Interim Order -> interim_relief; Final relief clauses -> prayer; Place/Date/Counsel/Advocate name lines -> counsel_signoff; "I, <Name>, S/o..." in Affidavit -> affidavit_deponent; "I, <Name>, do hereby verify..." / "Verified at..." -> affidavit_verification; Chronology table rows -> chronology_row; Index/Annexure table rows -> annexure_row.',
                 responseMimeType: 'application/json',
                 responseSchema: {
                   type: Type.ARRAY,
@@ -531,6 +602,12 @@ REQUIREMENTS:
               if (n.detectedTokens && n.detectedTokens.length > 0) return n;
               const aiRole = roleMap.get(n.nodeId);
               if (!aiRole) return n;
+              if (n.kind !== 'table_row' && (aiRole === 'chronology_row' || aiRole === 'annexure_row')) {
+                return n;
+              }
+              if (n.role === 'particulars_of_cause' && aiRole === 'keep_verbatim') {
+                return n;
+              }
               return {
                 ...n,
                 role: aiRole,
@@ -564,10 +641,11 @@ REQUIREMENTS:
   });
 
   app.post('/api/template/fit-content', async (req, res) => {
-    const ai = createGeminiClient();
+    const ai = createGeminiClient(req);
     if (!ai) {
       res.status(503).json({
-        error: 'Cloud AI key is not configured on the server. Using direct case text in cloned template.',
+        error:
+          'Cloud AI key is not configured. Add your Gemini API key in Customize Chamber → AI Engine & API Setup or continue with direct case text.',
       });
       return;
     }
@@ -646,11 +724,11 @@ CRITICAL RULES:
   });
 
   app.post('/api/template/ai-selective-plan', async (req, res) => {
-    const ai = createGeminiClient();
+    const ai = createGeminiClient(req);
     if (!ai) {
       res.status(503).json({
         error:
-          'Cloud AI key is not configured on the server. Use Offline Template Cloning or configure GEMINI_API_KEY.',
+          'Cloud AI key is not configured. Add your Gemini API key in Customize Chamber → AI Engine & API Setup or use Offline Template Cloning.',
       });
       return;
     }

@@ -179,18 +179,18 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <section className="bg-white border border-slate-200 rounded-lg p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <section className="bg-white dark:bg-[#07090D] border border-slate-200 dark:border-[#1E2533] rounded-xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-semibold text-[#0A1628]">
+          <h2 className="text-lg font-semibold text-[#0A1628] dark:text-slate-100">
             Legal Knowledge Base (Obsidian-Compatible)
           </h2>
-          <p className="text-xs text-slate-600 mt-1 max-w-3xl">
-            Store judgments, statutory notes, reusable grounds, and court rules by subject and proceeding. Newly added or imported judgments remain flagged as <strong className="font-semibold text-amber-800">Unverified Source</strong> until manually verified by the Advocate.
+          <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 max-w-3xl">
+            Store judgments, statutory notes, reusable grounds, and court rules by subject and proceeding. Newly added or imported judgments remain flagged as <strong className="font-semibold text-amber-800 dark:text-amber-400">Unverified Source</strong> until manually verified by the Advocate.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <label className="px-3 py-2 text-xs font-medium border border-slate-300 rounded-md text-slate-700 hover:bg-slate-50 cursor-pointer flex items-center gap-1.5">
+          <label className="px-3 py-2 text-xs font-medium border border-slate-300 dark:border-[#232B3A] rounded-lg text-slate-700 dark:text-slate-200 bg-white dark:bg-[#0D1119] hover:bg-slate-50 dark:hover:bg-[#131926] cursor-pointer flex items-center gap-1.5 transition-colors">
             <Upload className="w-3.5 h-3.5" />
             Import Obsidian .md
             <input
@@ -204,7 +204,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseViewProps> = ({
           <button
             type="button"
             onClick={() => setShowAddForm((v) => !v)}
-            className="px-3.5 py-2 text-xs font-medium bg-[#0A1628] hover:bg-[#132644] text-white rounded-md flex items-center gap-1.5"
+            className="px-3.5 py-2 text-xs font-medium bg-[#0A1628] dark:bg-[#C59B43] hover:bg-[#132644] dark:hover:bg-[#D4AE5D] text-white dark:text-black rounded-lg flex items-center gap-1.5 transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
             Add Legal Note
@@ -218,10 +218,10 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseViewProps> = ({
           <button
             type="button"
             onClick={() => setTypeFilter('ALL')}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md border ${
+            className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors ${
               typeFilter === 'ALL'
-                ? 'bg-[#0A1628] text-white border-[#0A1628]'
-                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                ? 'bg-[#0A1628] dark:bg-[#C59B43] text-white dark:text-black border-[#0A1628] dark:border-[#C59B43]'
+                : 'bg-white dark:bg-[#07090D] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-[#1E2533] hover:bg-slate-50 dark:hover:bg-[#0D1119]'
             }`}
           >
             All ({knowledge.length})
@@ -231,10 +231,10 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseViewProps> = ({
               key={t}
               type="button"
               onClick={() => setTypeFilter(t)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md border ${
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors ${
                 typeFilter === t
-                  ? 'bg-[#0A1628] text-white border-[#0A1628]'
-                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                  ? 'bg-[#0A1628] dark:bg-[#C59B43] text-white dark:text-black border-[#0A1628] dark:border-[#C59B43]'
+                  : 'bg-white dark:bg-[#07090D] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-[#1E2533] hover:bg-slate-50 dark:hover:bg-[#0D1119]'
               }`}
             >
               {t}
@@ -247,7 +247,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseViewProps> = ({
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           placeholder="Search judgments, sections, clauses..."
-          className="px-3 py-2 text-sm border border-slate-300 rounded-md bg-white w-full sm:w-64"
+          className="px-3 py-2 text-sm border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 w-full sm:w-64 focus:outline-none focus:border-[#0A1628] dark:focus:border-[#C59B43]"
         />
       </div>
 
@@ -255,20 +255,20 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseViewProps> = ({
       {showAddForm && (
         <form
           onSubmit={handleAddNote}
-          className="bg-white border border-[#B4882E] rounded-lg p-5 space-y-4"
+          className="bg-white dark:bg-[#07090D] border border-[#B4882E] dark:border-[#C59B43]/60 rounded-xl p-5 space-y-4"
         >
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-[#0A1628]">
+            <h3 className="text-sm font-semibold text-[#0A1628] dark:text-slate-100">
               Add Entry to Legal Knowledge Base
             </h3>
-            <span className="text-xs text-amber-700 font-medium">
+            <span className="text-xs text-amber-700 dark:text-amber-400 font-medium">
               Saved initially as Unverified Source
             </span>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="md:col-span-2">
-              <label className="block text-xs font-medium text-slate-700 mb-1">
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                 Title / Legal Proposition Heading
               </label>
               <input
@@ -277,17 +277,17 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseViewProps> = ({
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="e.g., Parity in Bail Grants (MP High Court Note)"
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                 Entry Type
               </label>
               <select
                 value={type}
                 onChange={(e) => setType(e.target.value as KnowledgeItemType)}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100"
               >
                 {NOTE_TYPES.map((t) => (
                   <option key={t} value={t}>
@@ -300,24 +300,24 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseViewProps> = ({
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                 Legal Subject
               </label>
               <input
                 type="text"
                 value={subject}
                 onChange={(e) => setSubject(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                 Associated Proceeding
               </label>
               <select
                 value={proceedingTypeName}
                 onChange={(e) => setProceedingTypeName(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100"
               >
                 {allProcNames.map((p) => (
                   <option key={p} value={p}>
@@ -327,7 +327,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseViewProps> = ({
               </select>
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                 Source / Citation Reference
               </label>
               <input
@@ -336,13 +336,13 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseViewProps> = ({
                 value={sourceReference}
                 onChange={(e) => setSourceReference(e.target.value)}
                 placeholder="Reporter citation, statute section, or file origin"
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
               Note / Ground / Statutory Extract
             </label>
             <textarea
@@ -351,29 +351,29 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseViewProps> = ({
               value={content}
               onChange={(e) => setContent(e.target.value)}
               placeholder="Enter exact proposition, drafting ground, or legal research note..."
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
             />
           </div>
 
-          <div className="flex items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-4">
             <input
               type="text"
               value={tagsInput}
               onChange={(e) => setTagsInput(e.target.value)}
               placeholder="Obsidian tags (comma separated)"
-              className="px-3 py-1.5 text-xs border border-slate-300 rounded-md w-64"
+              className="px-3 py-1.5 text-xs border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100 w-64"
             />
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => setShowAddForm(false)}
-                className="px-3 py-1.5 text-xs border border-slate-300 rounded-md"
+                className="px-3 py-1.5 text-xs border border-slate-300 dark:border-[#232B3A] rounded-lg text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#111622]"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="px-4 py-1.5 text-xs font-medium bg-[#B4882E] text-white rounded-md"
+                className="px-4 py-1.5 text-xs font-semibold bg-[#B4882E] dark:bg-[#C59B43] text-white dark:text-black rounded-lg hover:bg-[#9C7322] dark:hover:bg-[#D4AE5D]"
               >
                 Save to Knowledge Base
               </button>
@@ -387,15 +387,15 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseViewProps> = ({
         {filteredNotes.map((note) => (
           <article
             key={note.id}
-            className="bg-white border border-slate-200 rounded-lg p-5 space-y-3"
+            className="bg-white dark:bg-[#07090D] border border-slate-200 dark:border-[#1E2533] rounded-xl p-5 space-y-3"
           >
             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2">
-                  <BookOpen className="w-4 h-4 text-[#B4882E] shrink-0" />
-                  <h3 className="text-sm font-semibold text-[#0A1628]">{note.title}</h3>
+                  <BookOpen className="w-4 h-4 text-[#B4882E] dark:text-[#C59B43] shrink-0" />
+                  <h3 className="text-sm font-semibold text-[#0A1628] dark:text-slate-100">{note.title}</h3>
                 </div>
-                <div className="mt-1 text-xs text-slate-500">
+                <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                   <span>{note.type}</span>
                   <span aria-hidden="true"> · </span>
                   <span>{note.subject}</span>
@@ -408,10 +408,10 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseViewProps> = ({
                 <button
                   type="button"
                   onClick={() => handleToggleVerification(note)}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-md border flex items-center gap-1.5 ${
+                  className={`px-3 py-1.5 text-xs font-medium rounded-lg border flex items-center gap-1.5 transition-colors ${
                     note.verificationStatus === 'Advocate Verified'
-                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                      : 'bg-amber-50 border-amber-200 text-amber-800'
+                      ? 'bg-emerald-50 dark:bg-emerald-950/35 border-emerald-200 dark:border-emerald-900/60 text-emerald-800 dark:text-emerald-400'
+                      : 'bg-amber-50 dark:bg-amber-950/35 border-amber-200 dark:border-amber-900/60 text-amber-800 dark:text-amber-400'
                   }`}
                 >
                   {note.verificationStatus === 'Advocate Verified' ? (
@@ -425,7 +425,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseViewProps> = ({
                   type="button"
                   onClick={() => handleExportObsidianMarkdown(note)}
                   title="Export as Obsidian Markdown (.md)"
-                  className="px-2.5 py-1.5 text-xs font-medium border border-slate-300 rounded-md hover:bg-slate-50 flex items-center gap-1"
+                  className="px-2.5 py-1.5 text-xs font-medium border border-slate-300 dark:border-[#232B3A] rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#131926] flex items-center gap-1 transition-colors"
                 >
                   <Download className="w-3.5 h-3.5" />
                   .md
@@ -433,11 +433,11 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseViewProps> = ({
               </div>
             </div>
 
-            <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-wrap">
+            <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-wrap">
               {note.content}
             </p>
 
-            <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+            <div className="pt-2 border-t border-slate-100 dark:border-[#161B26] flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
               <span>Source: {note.sourceReference}</span>
               <span className="font-mono-tabular">{note.obsidianTags.join(' ')}</span>
             </div>

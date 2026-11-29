@@ -37,6 +37,7 @@ interface ScannedBlock {
   rawXml: string;
   text: string;
   cells?: string[];
+  cellHasNumPr?: boolean[];
   hasTableBorders?: boolean;
   styleName?: string;
   isListItem: boolean;
@@ -229,7 +230,7 @@ function extractNumberingMeta(
 ): { prefix: string; separator: '\t' | ' ' } | undefined {
   const trimmed = text.trimStart();
   const match = trimmed.match(
-    /^(\([ivxIVX]{1,6}\)|[ivxIVX]{1,6}[\.\)]|\(\d{1,3}\)|\d{1,2}\.\d{1,2}\.?|\d{1,3}[\.\)]|\([a-zA-Z]{1,3}\)|[a-zA-Z][\.\)])([ \t]+)/
+    /^(\([ivxIVX]{1,6}\)|[ivxIVX]{1,6}[\.\)]|\(\d{1,3}\)|\d{1,2}\.\d{1,2}\.?|\d{1,3}[\.\)]|\([a-zA-Z]{1,3}\)|[a-zA-Z][\.\)])([ \t\u00A0]+)/
   );
   if (!match) return undefined;
   return {
@@ -350,7 +351,7 @@ function parseDocxStylesContext(stylesXml: string): {
     const idMatch = sp.attrs.match(/w:styleId="([^"]+)"/);
     if (!idMatch) continue;
     const styleId = idMatch[1];
-    if (/<w:numPr[\s>]/.test(slice)) {
+    if (/<w:numPr[\s>]/.test(slice) && !/<w:numId\s+w:val="0"/.test(slice)) {
       listStyleIds.add(styleId);
     }
     const baseMatch = slice.match(/<w:basedOn\s+w:val="([^"]+)"/);
@@ -725,6 +726,16 @@ function scanDocxXmlPart(
   const items: Array<{ sortPos: number; block: ScannedBlock }> = [];
   let pCounter = 0;
 
+  const hasActiveDocxNumPr = (pXml: string, styleName?: string): boolean => {
+    const numPrMatch = pXml.match(/<w:numPr\b[\s\S]*?<\/w:numPr>/);
+    if (numPrMatch) {
+      if (/<w:numId\s+w:val="0"/.test(numPrMatch[0])) return false;
+      return true;
+    }
+    if (/<w:numPr\b[^>]*\/>/.test(pXml)) return true;
+    return Boolean(styleName && stylesCtx.listStyleIds.has(styleName));
+  };
+
   for (let ti = 0; ti < timeline.length; ti++) {
     const entry = timeline[ti];
     if (entry.kind === 'p') {
@@ -733,8 +744,7 @@ function scanDocxXmlPart(
       const rawXml = entry.rawXml;
       const pStyleMatch = rawXml.match(/<w:pStyle\s+w:val="([^"]+)"/);
       const styleName = pStyleMatch?.[1];
-      const isListItem =
-        /<w:numPr[\s>]/.test(rawXml) || (styleName ? stylesCtx.listStyleIds.has(styleName) : false);
+      const isListItem = hasActiveDocxNumPr(rawXml, styleName);
       const isHeading = Boolean(styleName && /heading|title/i.test(styleName));
       const nodeId = `${xmlPart}:p:${pCounter++}`;
       const { spacing, formatting, indent } = extractDocxParagraphStyleAndSpacing(rawXml, stylesCtx);
@@ -809,6 +819,7 @@ function scanDocxXmlPart(
         );
         let rowSpacing: TemplateSpacingProfile | undefined;
         let rowFormatting: TemplateBlockFormatting | undefined;
+        const cellHasNumPr: boolean[] = [];
         const rowCells = rowCellSpans.map((c) => {
           const cellParas = paras.filter(
             (p) =>
@@ -816,6 +827,16 @@ function scanDocxXmlPart(
               p.end < c.end &&
               !paras.some((o) => o !== p && p.start > o.start && p.end < o.end)
           );
+          let hasNum = false;
+          for (const cp of cellParas) {
+            const cpXml = xml.slice(cp.start, cp.end);
+            const cpStyle = cpXml.match(/<w:pStyle\s+w:val="([^"]+)"/)?.[1];
+            if (hasActiveDocxNumPr(cpXml, cpStyle)) {
+              hasNum = true;
+              break;
+            }
+          }
+          cellHasNumPr.push(hasNum);
           if (!rowSpacing && cellParas[0]) {
             const extracted = extractDocxParagraphStyleAndSpacing(
               xml.slice(cellParas[0].start, cellParas[0].end),
@@ -846,6 +867,7 @@ function scanDocxXmlPart(
             rawXml: xml.slice(tr.start, tr.end),
             text: combined,
             cells: rowCells,
+            cellHasNumPr: cellHasNumPr.some(Boolean) ? cellHasNumPr : undefined,
             hasTableBorders,
             isListItem: false,
             spacing: rowSpacing,
@@ -1275,6 +1297,20 @@ export function inferSlotCategory(
   ) {
     return 'constant';
   }
+  if (
+    role === 'fact_paragraph' ||
+    role === 'ground_paragraph' ||
+    role === 'brief_of_case' ||
+    role === 'annexure_row' ||
+    role === 'chronology_row' ||
+    role === 'affidavit_para' ||
+    role === 'placeholder_token'
+  ) {
+    return 'replaceable';
+  }
+  return 'changeable';
+}
+
 export function inferStructuralClass(
   role: TemplateSlotRole,
   lockMode: TemplateNodeLockMode,
@@ -1416,16 +1452,16 @@ function detectTablesPurposeMap(blocks: ScannedBlock[]): {
 
     let purpose: TemplateTablePurpose = 'generic';
     if (
-      /\bVERSUS\b|^V\/S\.?$|\.{2,}\s*(PETITIONER|APPLICANT|APPELLANT|REVISIONIST|RESPONDENT|NON[-\s]?APPLICANT)/i.test(
+      /\bVERSUS\b|^V\/S\.?$|\.{2,}\s*(PETITIONERS?|APPLICANTS?|APPELLANTS?|REVISIONISTS?|RESPONDENTS?|NON[-\s]?APPLICANTS?)/i.test(
         allUpper
       ) ||
-      (/\b(PETITIONER|APPLICANT|APPELLANT|REVISIONIST)\b/i.test(allUpper) &&
-        /\b(RESPONDENT|NON[-\s]?APPLICANT)\b/i.test(allUpper) &&
-        !/\b(S\.?\s*NO|PAGE\s*NO|ANNEXURE)\b/.test(headerUpper))
+      (/\b(PETITIONERS?|APPLICANTS?|APPELLANTS?|REVISIONISTS?)\b/i.test(allUpper) &&
+        /\b(RESPONDENTS?|NON[-\s]?APPLICANTS?)\b/i.test(allUpper) &&
+        !/\b(S\.?\s*NO|PAGE\s*NO|ANNEXURES?)\b/.test(headerUpper))
     ) {
       purpose = 'cause_title';
     } else if (
-      /\b(CRIME\s*NO|POLICE\s*STATION|DATE\s*OF\s*ARREST|IN\s*CUSTODY|IN\s*JAIL|TRIAL\s*COURT|IMPUGNED\s*CONVICTION|SENTENCE\s*AWARDED)\b/i.test(
+      /\b(CRIME\s*NO|POLICE\s*STATION|DATE\s+OF\s+ARREST|IN\s+CUSTODY|IN\s+JAIL|TRIAL\s+COURT|IMPUGNED\s+CONVICTION|SENTENCE\s+AWARDED)\b/i.test(
         allUpper
       )
     ) {
@@ -1433,17 +1469,22 @@ function detectTablesPurposeMap(blocks: ScannedBlock[]): {
     } else if (
       /\bDATE\b/.test(headerUpper) &&
       /\b(EVENT|PARTICULAR|DESCRIPTION)\b/.test(headerUpper) &&
-      !/\bANNEXURE\b/.test(headerUpper)
+      !/\bANNEXURES?\b/.test(headerUpper)
     ) {
       purpose = 'chronology';
     } else if (
-      /\bANNEXURE\b|\bDOC\.?\s*NO\b/.test(headerUpper) ||
+      (/\b(S\.?\s*NO|SR\.?\s*NO)\b/.test(headerUpper) && /\bPAGE\b/.test(headerUpper) && /\b(VAKALATNAMA|MEMO\s+OF\s+PETITION|MEMO\s+OF\s+APPEARANCE|COURT\s*FEE)\b/.test(allUpper)) ||
+      /\b(MEMO\s+OF\s+PETITION|VAKALATNAMA|COURT\s*FEE)\b/.test(allUpper)
+    ) {
+      purpose = 'index';
+    } else if (
+      /\bANNEXURES?\b|\bDOC\.?\s*NO\b/.test(headerUpper) ||
       (/\b(P\/\d+|A\/\d+|R\/\d+)\b/i.test(allUpper) && !/\bVAKALATNAMA\b|\bCOURT\s*FEE\b/.test(allUpper))
     ) {
       purpose = 'list_of_documents';
     } else if (
       (/\b(S\.?\s*NO|SR\.?\s*NO)\b/.test(headerUpper) && /\bPAGE\b/.test(headerUpper)) ||
-      /\b(MEMO\s+OF\s+PETITION|AFFIDAVIT|VAKALATNAMA)\b/.test(allUpper)
+      /\b(AFFIDAVIT|LIST\s+OF\s+DATES)\b/.test(allUpper)
     ) {
       purpose = 'index';
     } else if (
@@ -1512,6 +1553,19 @@ export function classifyTemplateNodesDeterministic(
   let sawVersusInZone = false;
   const { tablePurposes, tablesMeta } = detectTablesPurposeMap(blocks);
 
+  // Precompute whether each cause_title table contains detailed party rows (S/o, R/o, Aged about, Institutional)
+  // so tables in header/memo with full party specs use elaborate_* while summary tables stay cause_title_repeat / standard_cause_title_*.
+  const elaborateCauseTables = new Set<string>();
+  const rowsByTbl = new Map<string, ScannedBlock[]>();
+  for (const blk of blocks) {
+    if (blk.kind === 'table_row' && blk.nodeId.includes(':tbl:')) {
+      const tk = blk.nodeId.replace(/:r:\d+$/, '');
+      const arr = rowsByTbl.get(tk) || [];
+      arr.push(blk);
+      rowsByTbl.set(tk, arr);
+    }
+  }
+
   const isSideDesignation = (txt: string, side: 'pet' | 'resp') => {
     const clean = txt.replace(/[.\s…_-]+/g, ' ').trim().toUpperCase();
     if (side === 'pet') {
@@ -1532,13 +1586,13 @@ export function classifyTemplateNodesDeterministic(
 
   const stripSectionPrefix = (upperTxt: string) =>
     upperTxt
-      .replace(/^(?:(?:\d{1,2}|[IVX]{1,5}|[A-Z])[\.\)]\s+|\(\d{1,2}\)\s+)/, '')
+      .replace(/^(?:(?:\d{1,2}|[IVX]{1,5}|[A-Z])[\.\)]\s*|\(\d{1,2}\)\s*)/, '')
       .trim();
 
   const isStructuralIndexRow = (rowUpper: string) => {
     if (/\b(P\/\d+|A\/\d+|R\/\d+|ANNEXURE\s+[A-Z0-9\/-]+)\b/i.test(rowUpper)) return false;
     if (/\bCOPY\s+OF\b/i.test(rowUpper)) return false;
-    return /\b(INDEX|CHRONOLOGY|LIST\s+OF\s+DATES|DATES\s*(AND|&)\s*EVENTS|SYNOPSIS|WRIT\s+PETITION|MEMO\s+OF\s+PETITION|MEMORANDUM|PETITION\s+UNDER|BAIL\s+APPLICATION|APPLICATION\s+UNDER|AFFIDAVIT|VAKALATNAMA|MEMO\s+OF\s+APPEARANCE|COURT\s+FEE|COVER\s+PAGE|LIST\s+OF\s+DOCUMENTS)\b/i.test(
+    return /\b(INDEX|CHRONOLOGY|LIST\s+OF\s+DATES|DATES\s*(AND|&)\s*EVENTS|SYNOPSIS|WRIT\s+PETITION|MEMO\s+OF\s+PETITION|MEMORANDUM|PETITION\s+UNDER|BAIL\s+APPLICATION|APPLICATION\s+UNDER|AFFIDAVIT|VAKALATNAMA|MEMO\s+OF\s+APPEARANCE|COURT\s*FEE|COVER\s+PAGE|LIST\s+OF\s+DOCUMENTS)\b/i.test(
       rowUpper
     );
   };
@@ -1552,6 +1606,28 @@ export function classifyTemplateNodesDeterministic(
     /\b(STATE\s+OF|UNION\s+OF\s+INDIA|COLLECTOR|COMMISSIONER|SECRETARY|SUPERINTENDENT|DIRECTOR|TEHSILDAR|TAHSILDAR|SUB[\-\s]DIVISIONAL|S\.?D\.?O\.?|AUTHORITY|CORPORATION|MUNICIPAL|REGISTRAR|PRINCIPAL|INSPECTOR|STATION\s+HOUSE\s+OFFICER|S\.?H\.?O\.?|POLICE\s+STATION|P\.?\s*S\.?|BOARD|UNIVERSITY|BANK|TRIBAL|REVENUE|HOME\s+DEPARTMENT)\b/i.test(
       txt
     );
+
+  const isRepeatPartySummaryLine = (txt: string) => {
+    const clean = txt.trim();
+    if (!clean || clean.length > 240) return false;
+    return /^(?:PETITIONERS?|APPLICANTS?|APPELLANTS?|REVISIONISTS?|RESPONDENTS?|NON[-\s]?APPLICANTS?)\s*[-–—:]\s*.+/i.test(
+      clean
+    );
+  };
+
+  const isStaticParticularsBoilerplate = (upperTxt: string, upperNoPfx: string) =>
+    /^(?:PARTICULARS\s+OF\s+THE\s+(?:CAUSE|ORDER|IMPUGNED)|PARTICULARS\s+OF\s+CAUSE|DETAILS\s+OF\s+(?:REMEDIES|IMPUGNED)|A\s+DECLARATION\s+THAT|NO\s+SIMILAR\s+BAIL|DELAY,?\s+IF\s+ANY|VALUATION|CAVEAT)/i.test(
+      upperNoPfx
+    ) ||
+    /^(?:THERE\s+IS\s+NO\s+DELAY\b|NO\s+DELAY\s+IN\s+FILING\b|THAT\s+NO\s+(?:OTHER|SIMILAR)\s+(?:WRIT|BAIL|PETITION|APPEAL|PROCEEDING)\b|THAT\s+THE\s+PETITIONER\s+HAS\s+NO\s+OTHER\s+EFFICACIOUS)/i.test(
+      upperTxt
+    );
+
+  for (const [tk, tblRows] of rowsByTbl.entries()) {
+    if (tablePurposes.get(tk) !== 'cause_title') continue;
+    const hasDetails = tblRows.some((r) => isPartyDetailLine(r.text));
+    if (hasDetails) elaborateCauseTables.add(tk);
+  }
 
   const rawNodes: Array<TemplateBlueprintNode & { _zone: SectionZone }> = blocks.map((b, idx) => {
     const t = b.text.trim();
@@ -1568,7 +1644,7 @@ export function classifyTemplateNodesDeterministic(
 
     if (tokens.length > 0) {
       role = 'placeholder_token';
-    } else if (/^IN\s+THE\s+HIGH\s+COURT\s+OF|^IN\s+THE\s+COURT\s+OF/i.test(t)) {
+    } else if (/^(?:IN\s+THE\s+)?HIGH\s+COURT\s+OF\b|^IN\s+THE\s+COURT\s+OF\b/i.test(t) && t.length < 180) {
       role = 'court_heading';
       sawVersusInZone = false;
     } else if (
@@ -1577,7 +1653,7 @@ export function classifyTemplateNodesDeterministic(
     ) {
       role = 'court_heading';
     } else if (
-      /^(W\.?\s*P\.?|M\.?\s*P\.?|W\.?\s*A\.?|M\.?\s*CR\.?\s*C\.?|CR\.?\s*A\.?|CR\.?\s*R\.?|F\.?\s*A\.?|S\.?\s*A\.?|M\.?\s*A\.?|C\.?\s*R\.?|I\.?\s*A\.?|WRIT\s+PETITION|BAIL\s+APPLICATION|CASE|MISC\.?\s*CRIMINAL\s*CASE)\s*(NO\.?|NUMBER)?\s*[\d_\/\-]+/i.test(
+      /^(W\.?\s*P\.?|M\.?\s*P\.?|W\.?\s*A\.?|M\.?\s*CR\.?\s*C\.?|CR\.?\s*A\.?|CR\.?\s*R\.?|F\.?\s*A\.?|S\.?\s*A\.?|M\.?\s*A\.?|C\.?\s*R\.?|I\.?\s*A\.?|B\.?\s*A\.?|WRIT\s+PETITION|BAIL\s+APPLICATION|CASE|MISC\.?\s*CRIMINAL\s*CASE)\s*(NO\.?|NUMBER)?\s*(?:[\d_\/\-]+|OF\s+\d{4})/i.test(
         t
       ) &&
       t.length < 160
@@ -1609,7 +1685,16 @@ export function classifyTemplateNodesDeterministic(
       role = 'keep_verbatim';
       lockMode = 'keep_verbatim';
     } else if (
-      /^(PARTICULARS\s+OF\s+THE\s+(CAUSE|ORDER|IMPUGNED)|DETAILS\s+OF\s+(REMEDIES|IMPUGNED)|A\s+DECLARATION\s+THAT|DECLARATION\s*:|DELAY,?\s+IF\s+ANY)/i.test(
+      /^(SUBJECT\s+MATTER(?:\s+IN\s+BRIEF)?|BRIEF\s+OF\s+(?:THE\s+)?CASE|BRIEF\s+BACKGROUND|CASE\s+SUMMARY)[:\-\s]*$/i.test(
+        upperNoPrefix
+      ) &&
+      t.length < 110
+    ) {
+      zone = 'brief';
+      role = 'brief_heading';
+      lockMode = 'keep_verbatim';
+    } else if (
+      /^(PARTICULARS\s+OF\s+(?:THE\s+)?(?:CAUSE|ORDER|IMPUGNED)|DETAILS\s+OF\s+(?:REMEDIES|IMPUGNED)|A\s+DECLARATION\s+THAT|DECLARATION\s*:|DELAY,?\s+IF\s+ANY)/i.test(
         upperNoPrefix
       ) &&
       zone !== 'facts' &&
@@ -1617,15 +1702,6 @@ export function classifyTemplateNodesDeterministic(
     ) {
       zone = 'particulars';
       role = 'keep_verbatim';
-      lockMode = 'keep_verbatim';
-    } else if (
-      /^(BRIEF\s+OF\s+(THE\s+)?CASE|BRIEF\s+BACKGROUND|CASE\s+SUMMARY)[:\-\s]*$/i.test(
-        upperNoPrefix
-      ) &&
-      t.length < 110
-    ) {
-      zone = 'brief';
-      role = 'brief_heading';
       lockMode = 'keep_verbatim';
     } else if (
       /^(FACTS(\s+OF\s+THE\s+CASE|\s+IN\s+BRIEF)?|BRIEF\s+FACTS(\s+OF\s+THE\s+CASE)?|STATEMENT\s+OF\s+FACTS|PARTICULARS\s+OF\s+THE\s+CASE|FACTUAL\s+MATRIX|BRIEF\s+FACTS\s+AND\s+CIRCUMSTANCES)[:\-\s]*$/i.test(
@@ -1647,19 +1723,20 @@ export function classifyTemplateNodesDeterministic(
       /^(DETAILS\s+OF\s+DOCUMENTS\s+RELIED\s+UPON|CAVEAT(\s+NOTICE)?|VALUATION|COURT\s+FEE\s+PAID)[:\-\s]*$/i.test(
         upperNoPrefix
       ) ||
-      /^(?:7|10|11)\.\s+(DETAILS\s+OF\s+DOCUMENTS|CAVEAT)/i.test(upper)
+      /^(?:7|9|10|11)\.\s+(DETAILS\s+OF\s+DOCUMENTS|CAVEAT)/i.test(upper)
     ) {
       zone = 'other_boiler';
       role = 'keep_verbatim';
       lockMode = 'keep_verbatim';
     } else if (
-      /^(INTERIM\s+RELIEF|INTERIM\s+PRAYER|AD[\-\s]INTERIM\s+(RELIEF|WRIT|STAY))(\s*,?\s*IF\s+(PRAYED\s+FOR|ANY))?[:\-\s]*$/i.test(
+      /^(?:INTERIM\s+(?:RELIEF|ORDER|PRAYER|DIRECTION|STAY)|AD[\-\s]INTERIM\s+(?:RELIEF|ORDER|WRIT|STAY))(?:\s*,?\s*(?:IF\s+(?:PRAYED\s+FOR|ANY)))?[:\-\s]*$/i.test(
         upperNoPrefix
       ) &&
       t.length < 110
     ) {
       zone = 'interim';
       role = 'keep_verbatim';
+      lockMode = 'keep_verbatim';
     } else if (
       /^(PRAYER|RELIEFS?\s+SOUGHT|RELIEFS?\s+CLAIMED|RELIEFS?\s+PRAYED\s+FOR|RELIEF\s+CLAUSE)[:\-\s]*$/i.test(
         upperNoPrefix
@@ -1714,11 +1791,11 @@ export function classifyTemplateNodesDeterministic(
     ) {
       role = 'counsel_signoff';
     } else if (
-      (zone === 'prayer' || zone === 'other_boiler' || zone === 'affidavit') &&
+      (zone === 'prayer' || zone === 'other_boiler' || zone === 'affidavit' || zone === 'chronology') &&
       (/^\([A-Z.\s]{3,45}\)$/.test(upper) || /^SH\.?\s+[A-Z.\s]+ADVOCATE\b/i.test(upper)) &&
-      /(COUNSEL\s+FOR|ADVOCATE\s+FOR|THROUGH\s+COUNSEL|DEPONENT)/i.test(nextText)
+      /(COUNSEL\s+FOR|ADVOCATE\s+FOR|THROUGH\s+COUNSEL)/i.test(nextText)
     ) {
-      role = 'optional_deletable';
+      role = 'counsel_signoff';
     } else if (
       (/^(I,\s+.*do\s+hereby\s+verify|Verified\s+at\b)/i.test(t) ||
         /\bdo\s+hereby\s+verify\b/i.test(t)) &&
@@ -1731,9 +1808,9 @@ export function classifyTemplateNodesDeterministic(
       const firstCell = (b.cells?.[0] || '').trim().toUpperCase();
       const rowTextUpper = upper;
       const isTableHeader =
-        /^(S\.?\s*NO\.?|SR\.?\s*NO\.?|DATE|PARTICULARS|DESCRIPTION|ANNEXURE|PAGE|CRIME)/i.test(
+        /^(S\.?\s*NO\.?|SR\.?\s*NO\.?|DATE|PARTICULARS|DESCRIPTION|ANNEXURES?|PAGE|CRIME)/i.test(
           firstCell
-        ) && /(PARTICULARS|DESCRIPTION|EVENT|DATE|PAGE|ANNEXURE|REMARK|CASE)/i.test(rowTextUpper);
+        ) && /(PARTICULARS|DESCRIPTION|EVENT|DATE|PAGE|ANNEXURES?|REMARK|CASE)/i.test(rowTextUpper);
       const isVersusRow = /^[\-\s]*V\s*E\s*R\s*S\s*U\s*S[\-\s]*$|^VS\.?$|^V\/S\.?$/i.test(rowTextUpper);
 
       if (isTableHeader || isVersusRow) {
@@ -1744,31 +1821,66 @@ export function classifyTemplateNodesDeterministic(
         role = 'police_crime_particulars';
       } else if (tablePurpose === 'counsel_signoff') {
         role = 'counsel_signoff';
+      } else if (tablePurpose === 'cause_title') {
+        const isEmbeddedSubjectMatter = /\bSUBJECT\s+MATTER(?:\s+IN\s+BRIEF)?\b/i.test(rowTextUpper);
+        const isEmbeddedParticulars = /\b(PARTICULARS\s+OF\s+(?:THE\s+)?(?:CAUSE|ORDER|IMPUGNED)|DATE\s+OF\s+(?:THE\s+)?ORDER|MEMO\s*NO|IMPUGNED\s+ORDER)\b/i.test(
+          rowTextUpper
+        );
+        const isEmbeddedCrime = /\b(CRIME\s*NO|POLICE\s*STATION|DATE\s+OF\s+ARREST)\b/i.test(rowTextUpper);
+        const isEmbeddedDecl = /\b(REMEDIES\s+EXHAUSTED|DELAY,?\s+IF\s+ANY|A\s+DECLARATION\s+THAT|NO\s+SIMILAR\s+BAIL)\b/i.test(
+          rowTextUpper
+        );
+
+        if (isEmbeddedSubjectMatter) {
+          role = (b.cells?.filter(Boolean).length || 0) >= 2 ? 'brief_of_case' : 'brief_heading';
+          if (role === 'brief_heading') lockMode = 'keep_verbatim';
+        } else if (isEmbeddedCrime) {
+          role = 'police_crime_particulars';
+        } else if (isEmbeddedParticulars) {
+          role = 'particulars_of_cause';
+        } else if (isEmbeddedDecl) {
+          role = 'keep_verbatim';
+          lockMode = 'keep_verbatim';
+        } else if (zone === 'index' || zone === 'list_of_docs' || zone === 'chronology' || zone === 'affidavit') {
+          role = 'cause_title_repeat';
+          if (/\b(RESPONDENTS?|NON[-\s]?APPLICANTS?)\b/i.test(rowTextUpper)) sawVersusInZone = true;
+        } else {
+          const isElabTable = zone === 'memo_header' || elaborateCauseTables.has(tblKey);
+          const isRespCell =
+            /\b(RESPONDENTS?|NON[-\s]?APPLICANTS?)\b/i.test(rowTextUpper) ||
+            (sawVersusInZone &&
+              (isInstitutionalPartyLine(t) || isPartyDetailLine(t) || (b.cells?.length || 0) >= 2));
+          if (isRespCell) {
+            sawVersusInZone = true;
+            role = isElabTable ? 'elaborate_respondent' : 'standard_cause_title_respondent';
+          } else {
+            role = isElabTable ? 'elaborate_petitioner' : 'standard_cause_title_petitioner';
+          }
+        }
       } else if (tablePurpose === 'chronology' || zone === 'chronology') {
         role = 'chronology_row';
       } else if (tablePurpose === 'index' || tablePurpose === 'list_of_documents' || zone === 'index' || zone === 'list_of_docs') {
-        if (isStructuralIndexRow(rowTextUpper) && (tablePurpose === 'index' || zone === 'index')) {
+        if (
+          isStructuralIndexRow(rowTextUpper) &&
+          (tablePurpose === 'index' ||
+            zone === 'index' ||
+            /\b(VAKALATNAMA|MEMO\s+OF\s+APPEARANCE|COURT\s*FEE)\b/i.test(rowTextUpper))
+        ) {
           role = 'keep_verbatim';
           lockMode = 'keep_verbatim';
         } else {
           role = 'annexure_row';
         }
-      } else if (tablePurpose === 'cause_title') {
-        if (/\b(RESPONDENT|NON-APPLICANT|NON APPLICANT)\b/i.test(rowTextUpper) || (sawVersusInZone && (isInstitutionalPartyLine(t) || isPartyDetailLine(t) || (b.cells?.length || 0) >= 2))) {
-          sawVersusInZone = true;
-          role = zone === 'memo_header' ? 'elaborate_respondent' : 'standard_cause_title_respondent';
-        } else {
-          role = zone === 'memo_header' ? 'elaborate_petitioner' : 'standard_cause_title_petitioner';
-        }
       } else {
-        // Generic non-party table outside facts/grounds: keep verbatim by default so non-party tables are never misclassified as respondents!
         role = 'keep_verbatim';
         lockMode = 'keep_verbatim';
       }
     } else {
       // Paragraph classifications inside active zone
-      if (zone === 'chronology') {
-        role = 'chronology_row';
+      // Guard: plain paragraphs can NEVER be chronology_row or annexure_row!
+      if (isRepeatPartySummaryLine(t)) {
+        if (/^(?:RESPONDENTS?|NON[-\s]?APPLICANTS?)\b/i.test(t)) sawVersusInZone = true;
+        role = 'cause_title_repeat';
       } else if (zone === 'brief') {
         role = 'brief_of_case';
       } else if (zone === 'facts') {
@@ -1799,7 +1911,16 @@ export function classifyTemplateNodesDeterministic(
         } else {
           role = 'prayer';
         }
-      } else if (zone === 'other_boiler' || zone === 'particulars') {
+      } else if (zone === 'particulars') {
+        if (/^(PLACE|DATE|DATED|COUNSEL|ADVOCATE)/i.test(upper) && t.length < 110) {
+          role = 'counsel_signoff';
+        } else if (isStaticParticularsBoilerplate(upper, upperNoPrefix)) {
+          role = 'keep_verbatim';
+          lockMode = 'keep_verbatim';
+        } else {
+          role = 'particulars_of_cause';
+        }
+      } else if (zone === 'other_boiler') {
         if (/^(PLACE|DATE|DATED|COUNSEL|ADVOCATE)/i.test(upper) && t.length < 110) {
           role = 'counsel_signoff';
         } else {
@@ -1842,7 +1963,8 @@ export function classifyTemplateNodesDeterministic(
         zone === 'memo_header' ||
         zone === 'header' ||
         zone === 'index' ||
-        zone === 'list_of_docs'
+        zone === 'list_of_docs' ||
+        zone === 'chronology'
       ) {
         if (
           /\b(CRIME\s*NO\.?\s*[:\-]|P\.?\s*S\.?\s*[:\-]|POLICE\s+STATION\s*[:\-])/i.test(upper) &&
@@ -1851,11 +1973,19 @@ export function classifyTemplateNodesDeterministic(
           role = 'police_crime_particulars';
         } else if (hasTabbedSideDesignation(t, 'pet')) {
           role =
-            zone === 'memo_header' ? 'elaborate_petitioner' : 'standard_cause_title_petitioner';
+            zone === 'index' || zone === 'list_of_docs' || zone === 'chronology'
+              ? 'cause_title_repeat'
+              : zone === 'memo_header'
+                ? 'elaborate_petitioner'
+                : 'standard_cause_title_petitioner';
         } else if (hasTabbedSideDesignation(t, 'resp')) {
           sawVersusInZone = true;
           role =
-            zone === 'memo_header' ? 'elaborate_respondent' : 'standard_cause_title_respondent';
+            zone === 'index' || zone === 'list_of_docs' || zone === 'chronology'
+              ? 'cause_title_repeat'
+              : zone === 'memo_header'
+                ? 'elaborate_respondent'
+                : 'standard_cause_title_respondent';
         } else if (isSideDesignation(t, 'pet')) {
           role = 'keep_verbatim';
           lockMode = 'keep_verbatim';
@@ -1867,10 +1997,18 @@ export function classifyTemplateNodesDeterministic(
           role = sawVersusInZone ? 'elaborate_respondent' : 'elaborate_petitioner';
         } else if (nextText && isSideDesignation(nextText, 'pet')) {
           role =
-            zone === 'memo_header' ? 'elaborate_petitioner' : 'standard_cause_title_petitioner';
+            zone === 'index' || zone === 'list_of_docs' || zone === 'chronology'
+              ? 'cause_title_repeat'
+              : zone === 'memo_header'
+                ? 'elaborate_petitioner'
+                : 'standard_cause_title_petitioner';
         } else if (nextText && isSideDesignation(nextText, 'resp')) {
           role =
-            zone === 'memo_header' ? 'elaborate_respondent' : 'standard_cause_title_respondent';
+            zone === 'index' || zone === 'list_of_docs' || zone === 'chronology'
+              ? 'cause_title_repeat'
+              : zone === 'memo_header'
+                ? 'elaborate_respondent'
+                : 'standard_cause_title_respondent';
         } else if (
           zone === 'memo_header' &&
           sawVersusInZone &&
@@ -1883,17 +2021,21 @@ export function classifyTemplateNodesDeterministic(
           (isPartyDetailLine(nextText) || /^\d{1,2}[\.\)]\s+/.test(t) || /^BETWEEN\b/i.test(prevText))
         ) {
           role = 'elaborate_petitioner';
-        } else if (/\b(PETITIONER|APPLICANT|APPELLANT|REVISIONIST)\b/i.test(upper) && t.length < 180) {
+        } else if (/\b(PETITIONERS?|APPLICANTS?|APPELLANTS?|REVISIONISTS?)\b/i.test(upper) && t.length < 180) {
           role =
-            zone === 'index' || zone === 'list_of_docs' || zone === 'header'
-              ? 'standard_cause_title_petitioner'
-              : 'elaborate_petitioner';
-        } else if (/\b(RESPONDENT|NON-APPLICANT|NON APPLICANT)\b/i.test(upper) && t.length < 180) {
+            zone === 'index' || zone === 'list_of_docs' || zone === 'chronology'
+              ? 'cause_title_repeat'
+              : zone === 'header'
+                ? 'standard_cause_title_petitioner'
+                : 'elaborate_petitioner';
+        } else if (/\b(RESPONDENTS?|NON[-\s]?APPLICANTS?)\b/i.test(upper) && t.length < 180) {
           sawVersusInZone = true;
           role =
-            zone === 'index' || zone === 'list_of_docs' || zone === 'header'
-              ? 'standard_cause_title_respondent'
-              : 'elaborate_respondent';
+            zone === 'index' || zone === 'list_of_docs' || zone === 'chronology'
+              ? 'cause_title_repeat'
+              : zone === 'header'
+                ? 'standard_cause_title_respondent'
+                : 'elaborate_respondent';
         } else if (zone === 'memo_header' && /^1\.\s+That\b/i.test(t)) {
           zone = 'facts';
           role = 'fact_paragraph';
@@ -1907,6 +2049,7 @@ export function classifyTemplateNodesDeterministic(
       kind: b.kind,
       text: b.text,
       cells: b.cells,
+      cellHasNumPr: b.cellHasNumPr,
       styleName: b.styleName,
       isListItem: b.isListItem,
       numberingPrefix: b.numberingPrefix,
@@ -2003,8 +2146,9 @@ export function buildBlueprintSummary(
   };
   for (const n of normalizedNodes) {
     if (n.role === 'court_heading') pushSec('Court Heading');
-    if (n.role === 'standard_cause_title_petitioner' || n.role === 'elaborate_petitioner') pushSec('Cause Title');
+    if (n.role === 'standard_cause_title_petitioner' || n.role === 'elaborate_petitioner' || n.role === 'cause_title_repeat') pushSec('Cause Title');
     if (n.role === 'police_crime_particulars') pushSec('Crime & Custody Particulars');
+    if (n.role === 'particulars_of_cause') pushSec('Particulars of Cause');
     if (n.role === 'chronology_heading' || n.role === 'chronology_row') pushSec('Chronology');
     if (n.role === 'brief_heading' || n.role === 'brief_of_case') pushSec('Brief of Case');
     if (n.role === 'facts_heading' || n.role === 'fact_paragraph') pushSec('Facts');
@@ -2070,7 +2214,7 @@ export function buildBlueprintSummary(
   const requiredSections = sectionSet.filter((s) => !optionalSections.includes(s));
 
   return {
-    schemaVersion: 5,
+    schemaVersion: 6,
     archiveFormat,
     inspectedAt: new Date().toISOString(),
     inspectionSource,
@@ -2199,7 +2343,7 @@ function buildDocxRunsXml(
 
   if (prefixRPr && prefixRPr !== primaryRPr) {
     const prefixMatch = text.match(
-      /^(\([ivxIVX]{1,6}\)|[ivxIVX]{1,6}[\.\)]|\(\d{1,3}\)|\d{1,2}\.\d{1,2}\.?|\d{1,3}[\.\)]|\([A-Za-z]{1,3}\)|[A-Za-z][\.\)])([ \t]+)/
+      /^(\([ivxIVX]{1,6}\)|[ivxIVX]{1,6}[\.\)]|\(\d{1,3}\)|\d{1,2}\.\d{1,2}\.?|\d{1,3}[\.\)]|\([A-Za-z]{1,3}\)|[A-Za-z][\.\)])([ \t\u00A0]+)/
     );
     if (prefixMatch) {
       const prefix = prefixMatch[1];
@@ -2316,14 +2460,24 @@ function replaceDocxTableRowCells(
     const lines = newCells[idx].split('\n');
     let nextCellXml = cellXml;
 
+    const sanitizeCellNumPr = (pXml: string, textForCell: string) => {
+      if (/^\s*\d+[.)]?\s*$/.test(textForCell)) {
+        return pXml.replace(/<w:numPr\b[\s\S]*?<\/w:numPr>/g, '');
+      }
+      return pXml;
+    };
+
     if (pSpans.length >= 2 && lines.length >= 2) {
       // Preserve distinct paragraph styles inside multi-paragraph cells (e.g. Line 1 bold name, Line 2 normal details)
       const firstReplaced = replaceDocxParagraphText(
-        cellXml.slice(pSpans[0].start, pSpans[0].end),
+        sanitizeCellNumPr(cellXml.slice(pSpans[0].start, pSpans[0].end), lines[0]),
         lines[0],
         stripBookmarks
       );
-      const secondProtoXml = cellXml.slice(pSpans[1].start, pSpans[1].end);
+      const secondProtoXml = sanitizeCellNumPr(
+        cellXml.slice(pSpans[1].start, pSpans[1].end),
+        lines.slice(1).join('\n')
+      );
       const restReplaced = lines
         .slice(1)
         .map((ln, li) => replaceDocxParagraphText(secondProtoXml, ln, stripBookmarks || li > 0))
@@ -2342,7 +2496,7 @@ function replaceDocxTableRowCells(
     } else {
       const firstP = pSpans[0];
       const replacedFirst = replaceDocxParagraphText(
-        cellXml.slice(firstP.start, firstP.end),
+        sanitizeCellNumPr(cellXml.slice(firstP.start, firstP.end), newCells[idx]),
         newCells[idx],
         stripBookmarks
       );
@@ -2661,6 +2815,53 @@ export async function validateClonedDocumentArchive(
   };
 }
 
+function isCourtTitleStartText(rawText: string): boolean {
+  const clean = (rawText || '').replace(/\s+/g, ' ').trim();
+  if (!clean || clean.length > 160) return false;
+  if (
+    /\b(?:held|observed|filed|preferred|granted|dismissed|submitted|rejected|ordered|decided|directed)\b/i.test(
+      clean
+    )
+  ) {
+    return false;
+  }
+  return /^(?:IN\s+THE\s+)?(?:HON['’]?BLE\s+)?(?:HIGH\s+COURT|SUPREME\s+COURT)(?:\s+(?:OF|AT)\b|$)|^HIGH\s+COURT(?:\s+(?:OF|AT|JUDICATURE)\b)?|^IN\s+THE\s+(?:COURT\s+OF|FAMILY\s+COURT|COMMERCIAL\s+COURT|SESSIONS\s+COURT|PRINCIPAL\s+BENCH)\b|^BEFORE\s+THE\s+(?:HON['’]?BLE\s+)?(?:HIGH\s+COURT|SUPREME\s+COURT|COURT\s+OF|TRIBUNAL|MOTOR\s+ACCIDENT)\b/i.test(
+    clean
+  );
+}
+
+function ensureDocxParagraphPageBreakBefore(pXml: string): string {
+  // Already explicitly enabled
+  if (/<w:pageBreakBefore\s*\/>|<w:pageBreakBefore\b[^>]*w:val="(?:1|true|on)"[^>]*\/?>/i.test(pXml)) {
+    return pXml;
+  }
+  // If explicitly disabled (<w:pageBreakBefore w:val="0"/>), flip it on
+  if (/<w:pageBreakBefore\b[^>]*\/?>/i.test(pXml)) {
+    return pXml.replace(/<w:pageBreakBefore\b[^>]*\/?>/i, '<w:pageBreakBefore/>');
+  }
+  // If <w:pPr/> self-closing
+  if (/<w:pPr\s*\/>/.test(pXml)) {
+    return pXml.replace(/<w:pPr\s*\/>/, '<w:pPr><w:pageBreakBefore/></w:pPr>');
+  }
+  // Insert inside existing <w:pPr> in schema-valid order (after keepLines / keepNext / pStyle if present)
+  const pPrMatch = pXml.match(/<w:pPr\b[^>]*>[\s\S]*?<\/w:pPr>/);
+  if (pPrMatch) {
+    let pPr = pPrMatch[0];
+    if (/<\/w:keepLines>|<w:keepLines\s*\/>/.test(pPr)) {
+      pPr = pPr.replace(/(<\/w:keepLines>|<w:keepLines\s*\/>)/, '$1<w:pageBreakBefore/>');
+    } else if (/<\/w:keepNext>|<w:keepNext\s*\/>/.test(pPr)) {
+      pPr = pPr.replace(/(<\/w:keepNext>|<w:keepNext\s*\/>)/, '$1<w:pageBreakBefore/>');
+    } else if (/<w:pStyle\b[^>]*\/>|<\/w:pStyle>/.test(pPr)) {
+      pPr = pPr.replace(/(<w:pStyle\b[^>]*\/>|<\/w:pStyle>)/, '$1<w:pageBreakBefore/>');
+    } else {
+      pPr = pPr.replace(/<w:pPr\b[^>]*>/, '$&<w:pageBreakBefore/>');
+    }
+    return pXml.replace(pPrMatch[0], pPr);
+  }
+  // Create <w:pPr> right after <w:p ...>
+  return pXml.replace(/^(<w:p\b[^>]*>)/, '$1<w:pPr><w:pageBreakBefore/></w:pPr>');
+}
+
 export async function cloneAndPatchTemplateArchive(
   buffer: Uint8Array | Buffer,
   fileName: string,
@@ -2700,10 +2901,99 @@ export async function cloneAndPatchTemplateArchive(
     editsByPart.set(xmlPart, list);
   };
 
+  // Pre-compute surviving court-title blocks (other than the first surviving block in the document body)
+  // so every court heading ("IN THE HIGH COURT OF...", etc.) starts cleanly on a fresh page.
+  const opByNodeId = new Map<string, CloneEditOperation>();
+  const deletedNodeIds = new Set<string>();
   for (const op of operations) {
-    if (op.action === 'keep') continue;
+    opByNodeId.set(op.nodeId, op);
+    if (op.action === 'delete') {
+      deletedNodeIds.add(op.nodeId);
+    } else if (op.action === 'clone_repeat') {
+      for (const sid of op.surplusNodeIdsToDelete || []) {
+        if (sid !== op.nodeId) deletedNodeIds.add(sid);
+      }
+      const isEmptyRepeat = op.repeatedRows
+        ? op.repeatedRows.length === 0
+        : !op.repeatedItems || op.repeatedItems.length === 0;
+      if (isEmptyRepeat) {
+        deletedNodeIds.add(op.nodeId);
+      }
+    }
+  }
+
+  const courtTitleBreakNodeIds = new Set<string>();
+  const bodyPartName = isOdt ? 'content.xml' : 'word/document.xml';
+  const bodyXml = indexed.xmlParts.get(bodyPartName) || '';
+  const bodyBlocks = indexed.blocks.filter((b) => b.xmlPart === bodyPartName);
+  let survivingBodyCount = 0;
+  let prevSurvivingEnd = 0;
+  let prevSurvivingBlockXml = '';
+  let prevSurvivingWasCourtHeading: boolean = false;
+
+  for (const block of bodyBlocks) {
+    if (deletedNodeIds.has(block.nodeId)) continue;
+    const op = opByNodeId.get(block.nodeId);
+    const effectiveText =
+      op?.action === 'replace' && op.newText !== undefined ? op.newText : block.text;
+    const isPara = block.kind !== 'table_row';
+    const isHeadingStart: boolean =
+      isPara &&
+      (isCourtTitleStartText(effectiveText) ||
+        (op?.role === 'court_heading' &&
+          !prevSurvivingWasCourtHeading &&
+          !/^(?:AT\s+|BENCH\b)/i.test(effectiveText.trim())));
+
+    if (isHeadingStart && survivingBodyCount > 0) {
+      // Check if an undeleted explicit page break already precedes this block
+      const gapXml = bodyXml.slice(prevSurvivingEnd, block.start);
+      const hasExistingPageBreak = isOdt
+        ? /fo:break-before="page"/i.test(block.rawXml) || /fo:break-before="page"/i.test(gapXml)
+        : /<w:br\b[^>]*w:type="page"/i.test(prevSurvivingBlockXml) ||
+          /<w:br\b[^>]*w:type="page"/i.test(gapXml) ||
+          /<w:pageBreakBefore\s*\/>|<w:pageBreakBefore\b[^>]*w:val="(?:1|true|on)"/i.test(
+            block.rawXml
+          );
+
+      if (!hasExistingPageBreak) {
+        courtTitleBreakNodeIds.add(block.nodeId);
+      }
+    }
+
+    if ((effectiveText || '').trim().length > 0 || block.kind === 'table_row') {
+      survivingBodyCount++;
+    }
+    prevSurvivingEnd = block.trailingSpacerEnd ?? block.listItemEnd ?? block.end;
+    prevSurvivingBlockXml = block.rawXml;
+    prevSurvivingWasCourtHeading = isHeadingStart || op?.role === 'court_heading';
+  }
+
+  const odtPageBreakAutoStyles: string[] = [];
+  const applyOdtPageBreakStyle = (pXml: string, nodeId: string, styleName?: string): string => {
+    const autoName = `ChamberCourtBreak_${nodeId.replace(/[^a-zA-Z0-9]/g, '_')}`;
+    const parentAttr = styleName ? ` style:parent-style-name="${escapeXml(styleName)}"` : '';
+    odtPageBreakAutoStyles.push(
+      `<style:style style:name="${autoName}" style:family="paragraph"${parentAttr}><style:paragraph-properties fo:break-before="page"/></style:style>`
+    );
+    return pXml.replace(/^<(text:[ph])\b([^>]*)>/, (_m, tag, attrs) => {
+      const cleaned = attrs.replace(/\s*text:style-name="[^"]*"/g, '');
+      return `<${tag}${cleaned} text:style-name="${autoName}">`;
+    });
+  };
+
+  for (const op of operations) {
     const targetBlock = indexed.spansByNodeId.get(op.nodeId);
     if (!targetBlock) continue;
+
+    if (op.action === 'keep') {
+      if (courtTitleBreakNodeIds.has(op.nodeId)) {
+        const brokenXml = isOdt
+          ? applyOdtPageBreakStyle(targetBlock.rawXml, targetBlock.nodeId, targetBlock.styleName)
+          : ensureDocxParagraphPageBreakBefore(targetBlock.rawXml);
+        pushEdit(targetBlock.xmlPart, targetBlock.start, targetBlock.end, brokenXml);
+      }
+      continue;
+    }
 
     if (op.action === 'insert_before') {
       const anchorStart = targetBlock.listItemStart ?? targetBlock.start;
@@ -2774,6 +3064,11 @@ export async function cloneAndPatchTemplateArchive(
         replacement = isOdt
           ? replaceOdtParagraphText(targetBlock.rawXml, textVal)
           : replaceDocxParagraphText(targetBlock.rawXml, textVal);
+        if (courtTitleBreakNodeIds.has(op.nodeId)) {
+          replacement = isOdt
+            ? applyOdtPageBreakStyle(replacement, targetBlock.nodeId, targetBlock.styleName)
+            : ensureDocxParagraphPageBreakBefore(replacement);
+        }
       }
       pushEdit(targetBlock.xmlPart, targetBlock.start, targetBlock.end, replacement);
       replacedCount++;
@@ -2910,6 +3205,18 @@ export async function cloneAndPatchTemplateArchive(
       const reconciled = reconcileDocxBookmarks(patchedXml);
       patchedXml = reconciled.xml;
       bookmarkCleanupCount += reconciled.cleanedCount;
+    } else if (xmlPart === 'content.xml' && odtPageBreakAutoStyles.length > 0) {
+      if (/<\/office:automatic-styles>/.test(patchedXml)) {
+        patchedXml = patchedXml.replace(
+          '</office:automatic-styles>',
+          `${odtPageBreakAutoStyles.join('')}</office:automatic-styles>`
+        );
+      } else {
+        patchedXml = patchedXml.replace(
+          '<office:body>',
+          `<office:automatic-styles>${odtPageBreakAutoStyles.join('')}</office:automatic-styles><office:body>`
+        );
+      }
     }
 
     zip.file(xmlPart, patchedXml);

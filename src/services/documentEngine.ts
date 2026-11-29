@@ -46,6 +46,7 @@ import {
   buildMemoOfPetitionHtml,
   createStandardHighCourtStructure,
   inferCaseCodePrefix,
+  isCourtTitleHeadingText,
 } from './courtCompiler';
 
 // Standardized MP High Court A4 Defaults:
@@ -665,21 +666,27 @@ function htmlTableToDocxTable(
 
 function htmlToDocxBlocks(
   html: string,
-  profile: CourtFormattingProfile
+  profile: CourtFormattingProfile,
+  opts?: { hasPrecedingContent?: boolean; justCrossedPageBreak?: boolean }
 ): Array<Paragraph | Table> {
   const bodyHalfPts = profile.bodyFontSizePt * 2;
   const lineTwips = Math.round(profile.lineSpacing * 240);
   const afterTwips = profile.paragraphAfterPt * 20;
   const doc = new DOMParser().parseFromString(html || '<p></p>', 'text/html');
   const blocks: Array<Paragraph | Table> = [];
+  let hasEmittedContent = Boolean(opts?.hasPrecedingContent);
+  let justCrossedBreak = Boolean(opts?.justCrossedPageBreak);
 
   const processNode = (node: Node) => {
     if (node.nodeType === Node.TEXT_NODE) {
       const text = (node.textContent || '').trim();
       if (text) {
+        const shouldBreak =
+          !justCrossedBreak && hasEmittedContent && isCourtTitleHeadingText(text);
         blocks.push(
           new Paragraph({
             alignment: AlignmentType.JUSTIFIED,
+            pageBreakBefore: shouldBreak ? true : undefined,
             spacing: { after: afterTwips, line: lineTwips },
             children: [
               new TextRun({
@@ -690,6 +697,8 @@ function htmlToDocxBlocks(
             ],
           })
         );
+        hasEmittedContent = true;
+        justCrossedBreak = false;
       }
       return;
     }
@@ -701,6 +710,8 @@ function htmlToDocxBlocks(
     if (tag === 'table') {
       blocks.push(htmlTableToDocxTable(el as HTMLTableElement, profile));
       blocks.push(new Paragraph({ text: '', spacing: { after: 80 } }));
+      hasEmittedContent = true;
+      justCrossedBreak = false;
       return;
     }
 
@@ -721,6 +732,10 @@ function htmlToDocxBlocks(
           })
         );
       });
+      if (items.length > 0) {
+        hasEmittedContent = true;
+        justCrossedBreak = false;
+      }
       return;
     }
 
@@ -733,9 +748,15 @@ function htmlToDocxBlocks(
         return;
       }
 
+      const rawText = (el.textContent || '').trim();
+      const isCourtTitle =
+        el.getAttribute('data-court-title') === 'true' || isCourtTitleHeadingText(rawText);
+      const shouldPageBreak = !justCrossedBreak && hasEmittedContent && isCourtTitle;
+
       const isHeadingTag =
+        isCourtTitle ||
         ['h1', 'h2', 'h3', 'h4'].includes(tag) ||
-        (el.querySelector('u') !== null && (el.textContent || '').trim().length < 90);
+        (el.querySelector('u') !== null && rawText.length < 90);
       const runs = extractTextRuns(
         el,
         { bold: ['h1', 'h2', 'h3', 'h4'].includes(tag) ? true : undefined },
@@ -749,6 +770,7 @@ function htmlToDocxBlocks(
       blocks.push(
         new Paragraph({
           alignment: getAlignmentFromElement(el, AlignmentType.JUSTIFIED),
+          pageBreakBefore: shouldPageBreak ? true : undefined,
           keepNext: isHeadingTag,
           indent: indentPt > 0 ? { firstLine: indentPt * 20 } : undefined,
           spacing: {
@@ -759,6 +781,10 @@ function htmlToDocxBlocks(
           children: runs.length > 0 ? runs : [new TextRun({ text: '' })],
         })
       );
+      if (rawText.length > 0) {
+        hasEmittedContent = true;
+        justCrossedBreak = false;
+      }
       return;
     }
 
@@ -771,6 +797,10 @@ function htmlToDocxBlocks(
           children: runs,
         })
       );
+      if ((el.textContent || '').trim().length > 0) {
+        hasEmittedContent = true;
+        justCrossedBreak = false;
+      }
     }
   };
 
@@ -817,10 +847,16 @@ export async function generateDocxFromDraft(
 
   if (partsToRender.length > 0) {
     partsToRender.forEach((part, idx) => {
-      if (idx > 0 && part.startOnNewPage) {
+      const insertedBreak = idx > 0 && part.startOnNewPage;
+      if (insertedBreak) {
         children.push(new Paragraph({ children: [new PageBreak()] }));
       }
-      children.push(...htmlToDocxBlocks(part.htmlContent, profile));
+      children.push(
+        ...htmlToDocxBlocks(part.htmlContent, profile, {
+          hasPrecedingContent: idx > 0,
+          justCrossedPageBreak: insertedBreak,
+        })
+      );
     });
 
     // Append Annexure Separator sheets into editable DOCX if annexures exist (omitted for standalone affidavits)
@@ -1098,6 +1134,7 @@ function renderHtmlFragmentToJsPdf(
   // Add initial baseline offset so first line never touches top margin border
   let cursorY = topMarginMm + bodyPt * 0.3528;
   const maxCursorY = pageHeightMm - bottomMarginMm - 6; // leave 6mm room above footer
+  let hasRenderedContent = false;
 
   const ensureSpace = (neededHeightMm: number) => {
     if (cursorY + neededHeightMm > maxCursorY) {
@@ -1161,10 +1198,20 @@ function renderHtmlFragmentToJsPdf(
       : bodyPt;
     const stepMm = sizePt * 0.3528 * (profile.lineSpacing || 1.5);
 
+    const rawText = (el.textContent || '').trim();
+    const isCourtTitle =
+      el.getAttribute('data-court-title') === 'true' || isCourtTitleHeadingText(rawText);
+    if (isCourtTitle && hasRenderedContent) {
+      if (cursorY > topMarginMm + sizePt * 0.3528 + 0.5) {
+        doc.addPage();
+        cursorY = topMarginMm + sizePt * 0.3528;
+      }
+    }
+
     const indentPt = el.style.textIndent ? parseInt(el.style.textIndent, 10) || 0 : 0;
     const firstIndentMm = align === 'left' || align === 'justify' ? indentPt * 0.3528 : 0;
     const marginTopPt = el.style.marginTop ? parseInt(el.style.marginTop, 10) || 0 : 0;
-    if (marginTopPt > 0) {
+    if (marginTopPt > 0 && !(isCourtTitle && hasRenderedContent)) {
       const topGapMm = marginTopPt * 0.3528;
       if (cursorY + topGapMm < maxCursorY) {
         cursorY += topGapMm;
@@ -1187,8 +1234,9 @@ function renderHtmlFragmentToJsPdf(
     );
 
     const isLikelyHeading =
+      isCourtTitle ||
       /^h[1-4]$/.test(el.tagName.toLowerCase()) ||
-      (lines.length <= 2 && el.querySelector('u, b, strong') !== null && (el.textContent || '').trim().length < 95);
+      (lines.length <= 2 && el.querySelector('u, b, strong') !== null && rawText.length < 95);
 
     // Prevent orphan heading at very bottom of page
     if (isLikelyHeading && cursorY + lines.length * stepMm + lineHeightMm * 1.8 > maxCursorY) {
@@ -1210,10 +1258,14 @@ function renderHtmlFragmentToJsPdf(
       cursorY += stepMm;
     });
 
+    if (rawText.length > 0) {
+      hasRenderedContent = true;
+    }
     cursorY += paraAfterMm * 0.7;
   };
 
   const renderTableElement = (tableEl: HTMLTableElement) => {
+    hasRenderedContent = true;
     const isSolid = tableEl.getAttribute('data-border') !== 'none' && tableEl.style.borderStyle !== 'none';
     const allTrs = Array.from(tableEl.querySelectorAll<HTMLTableRowElement>('tr'));
     if (allTrs.length === 0) return;

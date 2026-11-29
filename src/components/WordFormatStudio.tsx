@@ -82,8 +82,10 @@ const ROLE_GROUPS: Array<{
       { value: 'elaborate_respondent', label: 'Respondents — Full Particulars (Add / Remove)' },
       { value: 'standard_cause_title_petitioner', label: 'Petitioner Short Cause Title' },
       { value: 'standard_cause_title_respondent', label: 'Respondent Short Cause Title' },
+      { value: 'cause_title_repeat', label: 'Repeated Page Cause Title' },
       { value: 'court_heading', label: 'Court / Bench Line' },
       { value: 'case_number', label: 'Case Number' },
+      { value: 'particulars_of_cause', label: 'Particulars of Cause / Impugned Order' },
       { value: 'police_crime_particulars', label: 'Crime No. / Police Station / Custody' },
       { value: 'statutory_provisions', label: 'Statutory Provisions / Sections' },
       { value: 'interim_relief', label: 'Interim Relief (Variable / Optional)' },
@@ -118,21 +120,21 @@ const CATEGORY_META: Record<
     shortLabel: 'Constant',
     description:
       'Headings, declarations, table column headers, and fixed Index rows kept 100% verbatim across every draft.',
-    badgeTextClass: 'text-slate-700',
+    badgeTextClass: 'text-slate-700 dark:text-slate-300',
   },
   changeable: {
     numberPrefix: '2.',
     shortLabel: 'Changeable',
     description:
       'Petitioners, Respondents, Case No., Crime/PS, Statutory Provisions, Prayer & Counsel that can be added, removed, or vary in count.',
-    badgeTextClass: 'text-[#8C6419]',
+    badgeTextClass: 'text-[#8C6419] dark:text-[#D4AE5D]',
   },
   replaceable: {
     numberPrefix: '3.',
     shortLabel: 'Replaceable',
     description:
       'Facts, Grounds, Brief of Case / Subject Matter, List of Documents, Index & Chronology contents replaced cleanly while sustaining exact formatting & table layout.',
-    badgeTextClass: 'text-[#0A1628]',
+    badgeTextClass: 'text-[#0A1628] dark:text-slate-100',
   },
 };
 
@@ -804,16 +806,16 @@ export const WordFormatStudio: React.FC<WordFormatStudioProps> = ({
   return (
     <div className="space-y-4">
       {/* Studio Top Bar: Format Source, Metadata Summary, Save & Export */}
-      <div className="bg-white border border-slate-200 rounded-lg px-5 py-3.5 flex flex-wrap items-center justify-between gap-4">
+      <div className="bg-white dark:bg-[#07090D] border border-slate-200 dark:border-[#1E2533] rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-3 min-w-0">
           <div className="min-w-[240px]">
-            <label className="block text-[11px] font-medium text-slate-500 mb-1">
+            <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">
               Active Format File
             </label>
             <select
               value={selectedTemplateId}
               onChange={(e) => setSelectedTemplateId(e.target.value)}
-              className="w-full px-3 py-1.5 text-xs font-medium border border-slate-300 rounded bg-white text-[#0A1628]"
+              className="w-full px-3 py-1.5 text-xs font-medium border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#0D1119] text-[#0A1628] dark:text-slate-100"
             >
               {templates.length === 0 && <option value="">No saved formats — upload one</option>}
               {templates.map((t) => (
@@ -825,8 +827,8 @@ export const WordFormatStudio: React.FC<WordFormatStudioProps> = ({
           </div>
 
           <div className="pt-4 flex items-center gap-2">
-            <label className="px-3 py-1.5 text-xs font-medium border border-slate-300 rounded bg-white hover:bg-slate-50 text-slate-700 cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0">
-              <Upload className="w-3.5 h-3.5 text-[#B4882E]" />
+            <label className="px-3 py-1.5 text-xs font-medium border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#0D1119] hover:bg-slate-50 dark:hover:bg-[#131926] text-slate-700 dark:text-slate-200 cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors">
+              <Upload className="w-3.5 h-3.5 text-[#B4882E] dark:text-[#D4AE5D]" />
               Open .docx / .odt
               <input
                 ref={directUploadRef}
@@ -839,7 +841,7 @@ export const WordFormatStudio: React.FC<WordFormatStudioProps> = ({
           </div>
 
           {workingTemplate && (
-            <div className="pt-4 text-xs text-slate-500 font-mono-tabular">
+            <div className="pt-4 text-xs text-slate-500 dark:text-slate-400 font-mono-tabular">
               {workingTemplate.fileName.toLowerCase().endsWith('.odt') ? 'ODT' : 'DOCX'} ·{' '}
               {categoryCounts.all} Blocks · 1. Constant: {categoryCounts.constant} · 2. Changeable:{' '}
               {categoryCounts.changeable} · 3. Replaceable: {categoryCounts.replaceable}
@@ -852,7 +854,7 @@ export const WordFormatStudio: React.FC<WordFormatStudioProps> = ({
             type="button"
             disabled={!workingTemplate || isSaving || isLoadingTemplate}
             onClick={() => void handleSaveFormatChanges(true)}
-            className="px-3 py-1.5 text-xs font-medium border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-700 rounded flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            className="px-3 py-1.5 text-xs font-medium border border-slate-300 dark:border-[#232B3A] bg-white dark:bg-[#0D1119] hover:bg-slate-50 dark:hover:bg-[#131926] disabled:opacity-50 text-slate-700 dark:text-slate-200 rounded-lg flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
           >
             <Download className="w-3.5 h-3.5" />
             Save & Download
@@ -861,7 +863,7 @@ export const WordFormatStudio: React.FC<WordFormatStudioProps> = ({
             type="button"
             disabled={!workingTemplate || isSaving || isLoadingTemplate}
             onClick={() => void handleSaveFormatChanges(false)}
-            className="px-4 py-1.5 text-xs font-medium bg-[#0A1628] hover:bg-[#132644] disabled:opacity-50 text-white rounded flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            className="px-4 py-1.5 text-xs font-medium bg-[#0A1628] dark:bg-[#C59B43] hover:bg-[#132644] dark:hover:bg-[#D4AE5D] disabled:opacity-50 text-white dark:text-black rounded-lg flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
           >
             <Save className="w-3.5 h-3.5" />
             {isSaving ? 'Saving Format...' : hasDirtyChanges ? 'Save Format Changes *' : 'Save Format Changes'}
@@ -870,26 +872,26 @@ export const WordFormatStudio: React.FC<WordFormatStudioProps> = ({
       </div>
 
       {studioError && (
-        <div className="px-4 py-2.5 bg-red-50 border border-red-200 rounded text-xs text-red-800">
+        <div className="px-4 py-2.5 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 rounded-xl text-xs text-red-800 dark:text-red-300">
           {studioError}
         </div>
       )}
       {studioNotice && (
-        <div className="px-4 py-2.5 bg-emerald-50 border border-emerald-200 rounded text-xs text-emerald-900">
+        <div className="px-4 py-2.5 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/50 rounded-xl text-xs text-emerald-900 dark:text-emerald-300">
           {studioNotice}
         </div>
       )}
 
       {!workingTemplate && !isLoadingTemplate ? (
-        <div className="bg-white border border-slate-200 rounded-lg p-12 text-center space-y-3">
-          <FileText className="w-9 h-9 text-slate-300 mx-auto" />
-          <div className="text-sm font-semibold text-[#0A1628]">
+        <div className="bg-white dark:bg-[#07090D] border border-slate-200 dark:border-[#1E2533] rounded-xl p-12 text-center space-y-3">
+          <FileText className="w-9 h-9 text-slate-300 dark:text-slate-600 mx-auto" />
+          <div className="text-sm font-semibold text-[#0A1628] dark:text-slate-100">
             Open a Word (.docx) or LibreOffice (.odt) format to start editing interactively
           </div>
-          <p className="text-xs text-slate-500 max-w-lg mx-auto">
+          <p className="text-xs text-slate-500 dark:text-slate-400 max-w-lg mx-auto">
             Upload your existing court petition or bail template. Its word spacing, line spacing, paragraph spacing, margins, and table geometry are preserved while you organize blocks into Constant, Changeable, and Replaceable sections.
           </p>
-          <label className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium bg-[#0A1628] text-white rounded cursor-pointer">
+          <label className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium bg-[#0A1628] dark:bg-[#C59B43] hover:bg-[#132644] dark:hover:bg-[#D4AE5D] text-white dark:text-black rounded-lg cursor-pointer transition-colors">
             <Upload className="w-3.5 h-3.5" />
             Upload .docx / .odt Format
             <input
@@ -903,7 +905,7 @@ export const WordFormatStudio: React.FC<WordFormatStudioProps> = ({
       ) : (
         <>
           {/* MS Word Interactive Ribbon: Formatting + Spacing Controls */}
-          <div className="bg-[#F3F4F6] border border-slate-300 rounded-lg px-4 py-3 space-y-2.5">
+          <div className="bg-[#F3F4F6] dark:bg-[#0B0E14] border border-slate-300 dark:border-[#1E2533] rounded-xl px-4 py-3 space-y-2.5">
             {/* Row 1: Typography, Weight, Alignment */}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -911,7 +913,7 @@ export const WordFormatStudio: React.FC<WordFormatStudioProps> = ({
                   value={activeFontFamily}
                   onChange={(e) => updateSelectedBlockFormatting({ fontFamily: e.target.value })}
                   title="Font Family"
-                  className="px-2.5 py-1 bg-white border border-slate-300 rounded text-xs"
+                  className="px-2.5 py-1 bg-white dark:bg-[#0D1119] border border-slate-300 dark:border-[#232B3A] rounded-lg text-xs text-slate-900 dark:text-slate-100"
                 >
                   {!['Times New Roman', 'Liberation Serif', 'Georgia', 'Arial', 'Mangal'].includes(
                     activeFontFamily
@@ -929,7 +931,7 @@ export const WordFormatStudio: React.FC<WordFormatStudioProps> = ({
                     updateSelectedBlockFormatting({ fontSizePt: Number(e.target.value) })
                   }
                   title="Font Size (pt)"
-                  className="px-2 py-1 bg-white border border-slate-300 rounded text-xs font-mono-tabular"
+                  className="px-2 py-1 bg-white dark:bg-[#0D1119] border border-slate-300 dark:border-[#232B3A] rounded-lg text-xs font-mono-tabular text-slate-900 dark:text-slate-100"
                 >
                   {![10, 11, 12, 13, 14, 15, 16, 18].includes(activeFontSizePt) && (
                     <option value={activeFontSizePt}>{activeFontSizePt} pt</option>
@@ -941,7 +943,7 @@ export const WordFormatStudio: React.FC<WordFormatStudioProps> = ({
                   ))}
                 </select>
 
-                <div className="h-5 w-px bg-slate-300 mx-0.5" />
+                <div className="h-5 w-px bg-slate-300 dark:bg-[#232B3A] mx-0.5" />
 
                 <button
                   type="button"
@@ -952,10 +954,10 @@ export const WordFormatStudio: React.FC<WordFormatStudioProps> = ({
                     })
                   }
                   title="Toggle Bold on Selected Block"
-                  className={`p-1.5 border rounded transition-colors ${
+                  className={`p-1.5 border rounded-lg transition-colors ${
                     selectedNode?.formatting?.bold
-                      ? 'bg-[#0A1628] text-white border-[#0A1628]'
-                      : 'bg-white border-slate-300 hover:bg-slate-100 text-slate-700'
+                      ? 'bg-[#0A1628] dark:bg-[#C59B43] text-white dark:text-black border-[#0A1628] dark:border-[#C59B43]'
+                      : 'bg-white dark:bg-[#0D1119] border-slate-300 dark:border-[#232B3A] hover:bg-slate-100 dark:hover:bg-[#131926] text-slate-700 dark:text-slate-200'
                   }`}
                 >
                   <Bold className="w-3.5 h-3.5" />
@@ -969,10 +971,10 @@ export const WordFormatStudio: React.FC<WordFormatStudioProps> = ({
                     })
                   }
                   title="Toggle Italic on Selected Block"
-                  className={`p-1.5 border rounded transition-colors ${
+                  className={`p-1.5 border rounded-lg transition-colors ${
                     selectedNode?.formatting?.italic
-                      ? 'bg-[#0A1628] text-white border-[#0A1628]'
-                      : 'bg-white border-slate-300 hover:bg-slate-100 text-slate-700'
+                      ? 'bg-[#0A1628] dark:bg-[#C59B43] text-white dark:text-black border-[#0A1628] dark:border-[#C59B43]'
+                      : 'bg-white dark:bg-[#0D1119] border-slate-300 dark:border-[#232B3A] hover:bg-slate-100 dark:hover:bg-[#131926] text-slate-700 dark:text-slate-200'
                   }`}
                 >
                   <Italic className="w-3.5 h-3.5" />
@@ -986,16 +988,16 @@ export const WordFormatStudio: React.FC<WordFormatStudioProps> = ({
                     })
                   }
                   title="Toggle Underline on Selected Block"
-                  className={`p-1.5 border rounded transition-colors ${
+                  className={`p-1.5 border rounded-lg transition-colors ${
                     selectedNode?.formatting?.underline
-                      ? 'bg-[#0A1628] text-white border-[#0A1628]'
-                      : 'bg-white border-slate-300 hover:bg-slate-100 text-slate-700'
+                      ? 'bg-[#0A1628] dark:bg-[#C59B43] text-white dark:text-black border-[#0A1628] dark:border-[#C59B43]'
+                      : 'bg-white dark:bg-[#0D1119] border-slate-300 dark:border-[#232B3A] hover:bg-slate-100 dark:hover:bg-[#131926] text-slate-700 dark:text-slate-200'
                   }`}
                 >
                   <Underline className="w-3.5 h-3.5" />
                 </button>
 
-                <div className="h-5 w-px bg-slate-300 mx-0.5" />
+                <div className="h-5 w-px bg-slate-300 dark:bg-[#232B3A] mx-0.5" />
 
                 {(
                   [
@@ -1014,10 +1016,10 @@ export const WordFormatStudio: React.FC<WordFormatStudioProps> = ({
                       disabled={!selectedNode}
                       onClick={() => updateSelectedBlockFormatting({ align: item.key })}
                       title={item.label}
-                      className={`p-1.5 border rounded transition-colors ${
+                      className={`p-1.5 border rounded-lg transition-colors ${
                         active
-                          ? 'bg-[#0A1628] text-white border-[#0A1628]'
-                          : 'bg-white border-slate-300 hover:bg-slate-100 text-slate-700'
+                          ? 'bg-[#0A1628] dark:bg-[#C59B43] text-white dark:text-black border-[#0A1628] dark:border-[#C59B43]'
+                          : 'bg-white dark:bg-[#0D1119] border-slate-300 dark:border-[#232B3A] hover:bg-slate-100 dark:hover:bg-[#131926] text-slate-700 dark:text-slate-200'
                       }`}
                     >
                       <Icon className="w-3.5 h-3.5" />
@@ -1028,14 +1030,14 @@ export const WordFormatStudio: React.FC<WordFormatStudioProps> = ({
 
               {/* Scope Switch + Original Format Indicator */}
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <div className="flex items-center bg-slate-200/80 p-0.5 rounded">
+                <div className="flex items-center bg-slate-200/80 dark:bg-[#07090D] border border-transparent dark:border-[#1E2533] p-0.5 rounded-lg">
                   <button
                     type="button"
                     onClick={() => setSpacingScope('global')}
-                    className={`px-2.5 py-1 text-[11px] font-medium rounded whitespace-nowrap shrink-0 ${
+                    className={`px-2.5 py-1 text-[11px] font-medium rounded-md whitespace-nowrap shrink-0 transition-colors ${
                       spacingScope === 'global'
-                        ? 'bg-white text-[#0A1628] shadow-sm'
-                        : 'text-slate-600'
+                        ? 'bg-white dark:bg-[#131926] text-[#0A1628] dark:text-slate-100 shadow-sm'
+                        : 'text-slate-600 dark:text-slate-400'
                     }`}
                   >
                     Whole Document
@@ -1044,10 +1046,10 @@ export const WordFormatStudio: React.FC<WordFormatStudioProps> = ({
                     type="button"
                     disabled={!selectedNode}
                     onClick={() => setSpacingScope('block')}
-                    className={`px-2.5 py-1 text-[11px] font-medium rounded whitespace-nowrap shrink-0 disabled:opacity-40 ${
+                    className={`px-2.5 py-1 text-[11px] font-medium rounded-md whitespace-nowrap shrink-0 disabled:opacity-40 transition-colors ${
                       spacingScope === 'block'
-                        ? 'bg-white text-[#0A1628] shadow-sm'
-                        : 'text-slate-600'
+                        ? 'bg-white dark:bg-[#131926] text-[#0A1628] dark:text-slate-100 shadow-sm'
+                        : 'text-slate-600 dark:text-slate-400'
                     }`}
                   >
                     Selected Block
@@ -1058,7 +1060,7 @@ export const WordFormatStudio: React.FC<WordFormatStudioProps> = ({
                   type="button"
                   onClick={handleToggleKeepOriginalSpacing}
                   title="Keep original Word, Line, and Paragraph spacing from the uploaded format"
-                  className="px-2.5 py-1 text-[11px] font-medium bg-white border border-slate-300 rounded hover:bg-slate-50 text-slate-700 flex items-center gap-1 whitespace-nowrap shrink-0"
+                  className="px-2.5 py-1 text-[11px] font-medium bg-white dark:bg-[#0D1119] border border-slate-300 dark:border-[#232B3A] rounded-lg hover:bg-slate-50 dark:hover:bg-[#131926] text-slate-700 dark:text-slate-200 flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
                 >
                   <RotateCcw className="w-3 h-3" />
                   Reset to Format Original
@@ -1067,9 +1069,9 @@ export const WordFormatStudio: React.FC<WordFormatStudioProps> = ({
             </div>
 
             {/* Row 2: Exact Spacing Controls (Word Spacing, Letter Spacing, Line Spacing, Paragraph Before/After) */}
-            <div className="pt-2 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="pt-2 border-t border-slate-200 dark:border-[#1E2533] flex flex-wrap items-center justify-between gap-3 text-xs">
               <div className="flex flex-wrap items-center gap-3">
-                <label className="flex items-center gap-1.5 text-[11px] text-slate-700">
+                <label className="flex items-center gap-1.5 text-[11px] text-slate-700 dark:text-slate-300">
                   <span className="font-medium">Word Spacing (pt):</span>
                   <input
                     type="number"
@@ -1080,11 +1082,11 @@ export const WordFormatStudio: React.FC<WordFormatStudioProps> = ({
                     onChange={(e) =>
                       updateSpacingValue({ wordSpacingPt: Number(e.target.value) || 0 })
                     }
-                    className="w-16 px-1.5 py-1 bg-white border border-slate-300 rounded text-xs font-mono-tabular"
+                    className="w-16 px-1.5 py-1 bg-white dark:bg-[#0D1119] border border-slate-300 dark:border-[#232B3A] rounded-lg text-xs font-mono-tabular text-slate-900 dark:text-slate-100"
                   />
                 </label>
 
-                <label className="flex items-center gap-1.5 text-[11px] text-slate-700">
+                <label className="flex items-center gap-1.5 text-[11px] text-slate-700 dark:text-slate-300">
                   <span className="font-medium">Char Tracking (pt):</span>
                   <input
                     type="number"
@@ -1095,18 +1097,18 @@ export const WordFormatStudio: React.FC<WordFormatStudioProps> = ({
                     onChange={(e) =>
                       updateSpacingValue({ letterSpacingPt: Number(e.target.value) || 0 })
                     }
-                    className="w-16 px-1.5 py-1 bg-white border border-slate-300 rounded text-xs font-mono-tabular"
+                    className="w-16 px-1.5 py-1 bg-white dark:bg-[#0D1119] border border-slate-300 dark:border-[#232B3A] rounded-lg text-xs font-mono-tabular text-slate-900 dark:text-slate-100"
                   />
                 </label>
 
-                <label className="flex items-center gap-1.5 text-[11px] text-slate-700">
+                <label className="flex items-center gap-1.5 text-[11px] text-slate-700 dark:text-slate-300">
                   <span className="font-medium">Line Spacing:</span>
                   <select
                     value={String(activeSpacing.lineSpacing ?? 1.15)}
                     onChange={(e) =>
                       updateSpacingValue({ lineSpacing: Number(e.target.value) || 1.15 })
                     }
-                    className="px-1.5 py-1 bg-white border border-slate-300 rounded text-xs font-mono-tabular"
+                    className="px-1.5 py-1 bg-white dark:bg-[#0D1119] border border-slate-300 dark:border-[#232B3A] rounded-lg text-xs font-mono-tabular text-slate-900 dark:text-slate-100"
                   >
                     {![1, 1.15, 1.5, 2].includes(activeSpacing.lineSpacing ?? 1.15) && (
                       <option value={String(activeSpacing.lineSpacing)}>
@@ -1129,11 +1131,11 @@ export const WordFormatStudio: React.FC<WordFormatStudioProps> = ({
                         lineSpacing: Math.max(0.8, Math.min(3.5, Number(e.target.value) || 1.15)),
                       })
                     }
-                    className="w-16 px-1.5 py-1 bg-white border border-slate-300 rounded text-xs font-mono-tabular"
+                    className="w-16 px-1.5 py-1 bg-white dark:bg-[#0D1119] border border-slate-300 dark:border-[#232B3A] rounded-lg text-xs font-mono-tabular text-slate-900 dark:text-slate-100"
                   />
                 </label>
 
-                <label className="flex items-center gap-1.5 text-[11px] text-slate-700">
+                <label className="flex items-center gap-1.5 text-[11px] text-slate-700 dark:text-slate-300">
                   <span className="font-medium">Para Before (pt):</span>
                   <input
                     type="number"
@@ -1144,11 +1146,11 @@ export const WordFormatStudio: React.FC<WordFormatStudioProps> = ({
                     onChange={(e) =>
                       updateSpacingValue({ beforePt: Math.max(0, Number(e.target.value) || 0) })
                     }
-                    className="w-14 px-1.5 py-1 bg-white border border-slate-300 rounded text-xs font-mono-tabular"
+                    className="w-14 px-1.5 py-1 bg-white dark:bg-[#0D1119] border border-slate-300 dark:border-[#232B3A] rounded-lg text-xs font-mono-tabular text-slate-900 dark:text-slate-100"
                   />
                 </label>
 
-                <label className="flex items-center gap-1.5 text-[11px] text-slate-700">
+                <label className="flex items-center gap-1.5 text-[11px] text-slate-700 dark:text-slate-300">
                   <span className="font-medium">Para After (pt):</span>
                   <input
                     type="number"
@@ -1159,12 +1161,12 @@ export const WordFormatStudio: React.FC<WordFormatStudioProps> = ({
                     onChange={(e) =>
                       updateSpacingValue({ afterPt: Math.max(0, Number(e.target.value) || 0) })
                     }
-                    className="w-14 px-1.5 py-1 bg-white border border-slate-300 rounded text-xs font-mono-tabular"
+                    className="w-14 px-1.5 py-1 bg-white dark:bg-[#0D1119] border border-slate-300 dark:border-[#232B3A] rounded-lg text-xs font-mono-tabular text-slate-900 dark:text-slate-100"
                   />
                 </label>
               </div>
 
-              <div className="text-[11px] text-slate-500 font-mono-tabular">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono-tabular">
                 Template Original: Line {originalDefaultSpacing.lineSpacing ?? 'Auto'}x · Before{' '}
                 {originalDefaultSpacing.beforePt ?? 0}pt · After{' '}
                 {originalDefaultSpacing.afterPt ?? 0}pt · Char{' '}
@@ -1177,16 +1179,16 @@ export const WordFormatStudio: React.FC<WordFormatStudioProps> = ({
           {/* 2-Column Interactive Word Studio Split */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
             {/* LEFT: Interactive MS-Word Document Canvas */}
-            <div className="lg:col-span-7 xl:col-span-8 bg-[#D1D5DB] border border-slate-300 rounded-lg overflow-hidden flex flex-col">
+            <div className="lg:col-span-7 xl:col-span-8 bg-[#D1D5DB] dark:bg-[#05070A] border border-slate-300 dark:border-[#1E2533] rounded-xl overflow-hidden flex flex-col">
               {/* Selected Block Quick Classification Bar */}
               {selectedNode && (
-                <div className="bg-white border-b border-slate-300 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="bg-white dark:bg-[#0B0E14] border-b border-slate-300 dark:border-[#1E2533] px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="font-mono-tabular text-[11px] text-slate-500">
+                    <span className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
                       Block #{effectiveNodes.findIndex((n) => n.nodeId === selectedNode.nodeId) + 1}
                     </span>
-                    <span className="text-slate-300">·</span>
-                    <span className="text-[11px] text-slate-600 uppercase">
+                    <span className="text-slate-300 dark:text-slate-700">·</span>
+                    <span className="text-[11px] text-slate-600 dark:text-slate-300 uppercase">
                       {selectedNode.kind === 'table_row'
                         ? 'Table Row'
                         : selectedNode.kind === 'heading'
@@ -1206,10 +1208,10 @@ export const WordFormatStudio: React.FC<WordFormatStudioProps> = ({
                             key={cat}
                             type="button"
                             onClick={() => handleSetNodeCategory(selectedNode, cat)}
-                            className={`px-2.5 py-1 text-[11px] font-medium rounded border transition-colors whitespace-nowrap shrink-0 ${
+                            className={`px-2.5 py-1 text-[11px] font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
                               isActive
-                                ? 'bg-[#0A1628] text-white border-[#0A1628]'
-                                : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                                ? 'bg-[#0A1628] dark:bg-[#C59B43] text-white dark:text-black border-[#0A1628] dark:border-[#C59B43]'
+                                : 'bg-white dark:bg-[#0D1119] text-slate-700 dark:text-slate-200 border-slate-300 dark:border-[#232B3A] hover:bg-slate-50 dark:hover:bg-[#131926]'
                             }`}
                           >
                             {CATEGORY_META[cat].numberPrefix} {CATEGORY_META[cat].shortLabel}
@@ -1247,7 +1249,7 @@ export const WordFormatStudio: React.FC<WordFormatStudioProps> = ({
 
                     {/* Interactive Paper Sheet */}
                     <div
-                      className="mx-auto bg-white border border-slate-400"
+                      className="mx-auto bg-white text-[#111827] border border-slate-400"
                       style={{
                         width: paperSize === 'LEGAL' ? '215.9mm' : '210mm',
                         minHeight: paperSize === 'LEGAL' ? '355.6mm' : '297mm',
@@ -1423,19 +1425,19 @@ export const WordFormatStudio: React.FC<WordFormatStudioProps> = ({
             </div>
 
             {/* RIGHT: 3-Category Classification & Spacing Inspector */}
-            <div className="lg:col-span-5 xl:col-span-4 bg-white border border-slate-200 rounded-lg flex flex-col overflow-hidden max-h-[805px]">
-              <div className="px-4 py-3 border-b border-slate-200 space-y-2.5">
+            <div className="lg:col-span-5 xl:col-span-4 bg-white dark:bg-[#07090D] border border-slate-200 dark:border-[#1E2533] rounded-xl flex flex-col overflow-hidden max-h-[805px]">
+              <div className="px-4 py-3 border-b border-slate-200 dark:border-[#1E2533] space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <h4 className="text-xs font-semibold text-[#0A1628]">
+                  <h4 className="text-xs font-semibold text-[#0A1628] dark:text-slate-100">
                     3-Category Format Structure
                   </h4>
-                  <span className="text-[11px] text-slate-500 font-mono-tabular">
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono-tabular">
                     Click any item to edit on page
                   </span>
                 </div>
 
                 {/* Single-line Category Filter Tabs */}
-                <div className="grid grid-cols-4 gap-1 p-1 bg-slate-100 rounded text-[11px]">
+                <div className="grid grid-cols-4 gap-1 p-1 bg-slate-100 dark:bg-[#0B0E14] border border-transparent dark:border-[#1E2533] rounded-lg text-[11px]">
                   {(
                     [
                       { id: 'all', label: `All (${categoryCounts.all})` },
@@ -1448,10 +1450,10 @@ export const WordFormatStudio: React.FC<WordFormatStudioProps> = ({
                       key={tab.id}
                       type="button"
                       onClick={() => setCategoryFilter(tab.id)}
-                      className={`py-1.5 px-1.5 font-medium rounded truncate whitespace-nowrap shrink-0 transition-colors ${
+                      className={`py-1.5 px-1.5 font-medium rounded-md truncate whitespace-nowrap shrink-0 transition-colors ${
                         categoryFilter === tab.id
-                          ? 'bg-white text-[#0A1628] shadow-sm'
-                          : 'text-slate-600 hover:text-[#0A1628]'
+                          ? 'bg-white dark:bg-[#131926] text-[#0A1628] dark:text-slate-100 shadow-sm'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-[#0A1628] dark:hover:text-slate-200'
                       }`}
                     >
                       {tab.label}
@@ -1460,42 +1462,42 @@ export const WordFormatStudio: React.FC<WordFormatStudioProps> = ({
                 </div>
 
                 {categoryFilter !== 'all' ? (
-                  <p className="text-[11px] text-slate-600 leading-relaxed">
-                    <span className="font-semibold text-[#0A1628]">
+                  <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                    <span className="font-semibold text-[#0A1628] dark:text-slate-100">
                       {CATEGORY_META[categoryFilter].numberPrefix}{' '}
                       {CATEGORY_META[categoryFilter].shortLabel}:{' '}
                     </span>
                     {CATEGORY_META[categoryFilter].description}
                   </p>
                 ) : (
-                  <div className="text-[11px] text-slate-600 space-y-0.5 leading-snug">
+                  <div className="text-[11px] text-slate-600 dark:text-slate-400 space-y-0.5 leading-snug">
                     <div>
-                      <span className="font-semibold text-slate-800">1. Constant:</span> Headings, declarations & fixed Index/Table headers kept verbatim.
+                      <span className="font-semibold text-slate-800 dark:text-slate-200">1. Constant:</span> Headings, declarations & fixed Index/Table headers kept verbatim.
                     </div>
                     <div>
-                      <span className="font-semibold text-[#8C6419]">2. Changeable:</span> Petitioners, Respondents, Case No., Prayer & Counsel added/removed per petition.
+                      <span className="font-semibold text-[#8C6419] dark:text-[#D4AE5D]">2. Changeable:</span> Petitioners, Respondents, Case No., Prayer & Counsel added/removed per petition.
                     </div>
                     <div>
-                      <span className="font-semibold text-[#0A1628]">3. Replaceable:</span> Facts, Grounds, Brief of Case, Index, List of Documents & Chronology rows replaced while sustaining format.
+                      <span className="font-semibold text-[#0A1628] dark:text-slate-100">3. Replaceable:</span> Facts, Grounds, Brief of Case, Index, List of Documents & Chronology rows replaced while sustaining format.
                     </div>
                   </div>
                 )}
 
                 {/* Search Box */}
                 <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+                  <Search className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute left-2.5 top-2" />
                   <input
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Filter blocks by text or role..."
-                    className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded bg-white"
+                    className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                   />
                 </div>
               </div>
 
               {/* Block List */}
-              <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
+              <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-[#1E2533]">
                 {filteredInspectorNodes.map(({ node, index }) => {
                   const isSelected = node.nodeId === selectedNodeId;
                   const cat = node.category || inferSlotCategory(node.role, node.lockMode);
@@ -1505,22 +1507,24 @@ export const WordFormatStudio: React.FC<WordFormatStudioProps> = ({
                       key={node.nodeId}
                       onClick={() => focusNodeInCanvas(node.nodeId)}
                       className={`px-3.5 py-2.5 cursor-pointer space-y-1.5 transition-colors ${
-                        isSelected ? 'bg-amber-50/40' : 'hover:bg-slate-50/80'
+                        isSelected
+                          ? 'bg-amber-50/40 dark:bg-[#C59B43]/10'
+                          : 'hover:bg-slate-50/80 dark:hover:bg-[#0B0E14]'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2 text-[11px]">
                         <div className="flex items-center gap-1.5 min-w-0">
-                          <span className="font-mono-tabular text-slate-400">#{index + 1}</span>
-                          <span className="text-slate-300">·</span>
-                          <span className="text-slate-500 uppercase">
+                          <span className="font-mono-tabular text-slate-400 dark:text-slate-500">#{index + 1}</span>
+                          <span className="text-slate-300 dark:text-slate-700">·</span>
+                          <span className="text-slate-500 dark:text-slate-400 uppercase">
                             {node.kind === 'table_row'
                               ? 'Row'
                               : node.kind === 'heading'
                                 ? 'Heading'
                                 : 'Para'}
                           </span>
-                          <span className="text-slate-300">·</span>
-                          <span className="font-mono-tabular text-slate-500">
+                          <span className="text-slate-300 dark:text-slate-700">·</span>
+                          <span className="font-mono-tabular text-slate-500 dark:text-slate-400">
                             Line {sp.lineSpacing ?? 'Auto'}x · {sp.beforePt ?? 0}/{sp.afterPt ?? 0}pt
                           </span>
                         </div>
@@ -1529,13 +1533,13 @@ export const WordFormatStudio: React.FC<WordFormatStudioProps> = ({
                         </span>
                       </div>
 
-                      <div className="text-xs text-[#0A1628] line-clamp-2">{node.text}</div>
+                      <div className="text-xs text-[#0A1628] dark:text-slate-200 line-clamp-2">{node.text}</div>
 
                       <div
                         className="flex flex-wrap items-center gap-1.5 pt-0.5"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        <div className="inline-flex rounded border border-slate-200 overflow-hidden text-[11px]">
+                        <div className="inline-flex rounded-lg border border-slate-200 dark:border-[#232B3A] overflow-hidden text-[11px]">
                           {(['constant', 'changeable', 'replaceable'] as TemplateSlotCategory[]).map(
                             (opt) => (
                               <button
@@ -1544,8 +1548,8 @@ export const WordFormatStudio: React.FC<WordFormatStudioProps> = ({
                                 onClick={() => handleSetNodeCategory(node, opt)}
                                 className={`px-2 py-0.5 font-medium whitespace-nowrap shrink-0 transition-colors ${
                                   cat === opt
-                                    ? 'bg-[#0A1628] text-white'
-                                    : 'bg-white text-slate-600 hover:bg-slate-50'
+                                    ? 'bg-[#0A1628] dark:bg-[#C59B43] text-white dark:text-black'
+                                    : 'bg-white dark:bg-[#0D1119] text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#131926]'
                                 }`}
                               >
                                 {CATEGORY_META[opt].numberPrefix} {CATEGORY_META[opt].shortLabel}
@@ -1559,7 +1563,7 @@ export const WordFormatStudio: React.FC<WordFormatStudioProps> = ({
                           onChange={(e) =>
                             handleSetNodeRole(node.nodeId, e.target.value as TemplateSlotRole)
                           }
-                          className="flex-1 min-w-[140px] px-2 py-0.5 text-[11px] border border-slate-300 rounded bg-white text-slate-700"
+                          className="flex-1 min-w-[140px] px-2 py-0.5 text-[11px] border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#0D1119] text-slate-700 dark:text-slate-200"
                         >
                           {ROLE_GROUPS.map((grp) => (
                             <optgroup key={grp.category} label={grp.groupLabel}>
@@ -1577,7 +1581,7 @@ export const WordFormatStudio: React.FC<WordFormatStudioProps> = ({
                 })}
 
                 {filteredInspectorNodes.length === 0 && (
-                  <div className="p-8 text-center text-xs text-slate-500">
+                  <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
                     No blocks match this filter or search query.
                   </div>
                 )}

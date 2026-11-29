@@ -12,8 +12,17 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <script>
+      (function () {
+        try {
+          if (localStorage.getItem('chamber-draft-theme') === 'amoled') {
+            document.documentElement.classList.add('dark');
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
-  <body class="bg-[#F6F7F9] text-[#0F172A] antialiased selection:bg-[#C59B43]/20 selection:text-[#0A1628]">
+  <body class="bg-[#F6F7F9] text-[#0F172A] dark:bg-black dark:text-slate-100 antialiased selection:bg-[#C59B43]/25 selection:text-[#0A1628] dark:selection:text-[#F3D89B]">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

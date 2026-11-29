@@ -1,14 +1,18 @@
 import React from 'react';
 import {
   BookOpen,
+  Cpu,
   FileCheck2,
   FileCode2,
   FolderOpen,
   LayoutDashboard,
   Lock,
+  Moon,
   Scale,
   ScrollText,
   ShieldCheck,
+  SlidersHorizontal,
+  Sun,
   Wifi,
   WifiOff,
 } from 'lucide-react';
@@ -18,8 +22,11 @@ interface SidebarProps {
   activeSection: NavSection;
   onSelectSection: (section: NavSection) => void;
   isOnline: boolean;
+  aiConfigured: boolean;
   settings: SecuritySettings;
   onLockChamber: () => void;
+  onToggleTheme: () => void;
+  onOpenCustomize: (tab: 'theme' | 'ai') => void;
   counts: {
     cases: number;
     drafts: number;
@@ -46,16 +53,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
   activeSection,
   onSelectSection,
   isOnline,
+  aiConfigured,
   settings,
   onLockChamber,
+  onToggleTheme,
+  onOpenCustomize,
   counts,
 }) => {
+  const isAmoled = settings.theme === 'amoled';
+
   return (
-    <aside className="w-64 shrink-0 bg-[#0A1628] text-slate-100 flex flex-col border-r border-[#182B49] min-h-screen select-none">
+    <aside className="w-64 shrink-0 bg-[#0A1628] dark:bg-black text-slate-100 flex flex-col border-r border-[#182B49] dark:border-[#1A202C] min-h-screen select-none transition-colors">
       {/* Chamber Brand Wordmark */}
-      <div className="px-6 py-6 border-b border-[#182B49]">
+      <div className="px-6 py-6 border-b border-[#182B49] dark:border-[#1A202C]">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-md bg-[#132644] border border-[#C59B43]/50 flex items-center justify-center shrink-0">
+          <div className="w-9 h-9 rounded-lg bg-[#132644] dark:bg-[#0B0E14] border border-[#C59B43]/50 dark:border-[#C59B43]/40 flex items-center justify-center shrink-0">
             <Scale className="w-5 h-5 text-[#D4AE5D]" />
           </div>
           <div className="min-w-0">
@@ -83,10 +95,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
               key={item.id}
               type="button"
               onClick={() => onSelectSection(item.id)}
-              className={`w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-md text-sm font-medium transition-colors text-left focus-visible:outline-2 focus-visible:outline-[#C59B43] ${
+              className={`w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors text-left focus-visible:outline-2 focus-visible:outline-[#C59B43] ${
                 isActive
-                  ? 'bg-[#132644] text-[#E6C885] border border-[#C59B43]/35'
-                  : 'text-slate-300 hover:text-white hover:bg-[#102038] border border-transparent'
+                  ? 'bg-[#132644] dark:bg-[#0D1119] text-[#E6C885] border border-[#C59B43]/35 dark:border-[#C59B43]/45'
+                  : 'text-slate-300 hover:text-white hover:bg-[#102038] dark:hover:bg-[#0B0E14] border border-transparent'
               }`}
             >
               <span className="flex items-center gap-2.5 min-w-0">
@@ -107,8 +119,60 @@ export const Sidebar: React.FC<SidebarProps> = ({
         })}
       </nav>
 
+      {/* Customization & AI API Quick Controls */}
+      <div className="px-3 pb-3 space-y-1.5">
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            title={isAmoled ? 'Switch to Parchment Light' : 'Switch to AMOLED Black'}
+            className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-medium bg-[#102038] dark:bg-[#0B0E14] hover:bg-[#162C4D] dark:hover:bg-[#121824] border border-[#1E3458] dark:border-[#1E2533] text-slate-200 transition-colors whitespace-nowrap"
+          >
+            {isAmoled ? (
+              <>
+                <Sun className="w-3.5 h-3.5 text-[#D4AE5D]" />
+                <span>Light</span>
+              </>
+            ) : (
+              <>
+                <Moon className="w-3.5 h-3.5 text-[#D4AE5D]" />
+                <span>AMOLED</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onOpenCustomize('theme')}
+            title="Workspace Display & Preferences"
+            className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-medium bg-[#102038] dark:bg-[#0B0E14] hover:bg-[#162C4D] dark:hover:bg-[#121824] border border-[#1E3458] dark:border-[#1E2533] text-slate-200 transition-colors whitespace-nowrap"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5 text-[#D4AE5D]" />
+            <span>Customize</span>
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => onOpenCustomize('ai')}
+          className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium bg-[#102038] dark:bg-[#0B0E14] hover:bg-[#162C4D] dark:hover:bg-[#121824] border border-[#1E3458] dark:border-[#1E2533] text-slate-200 transition-colors"
+        >
+          <span className="flex items-center gap-2 min-w-0">
+            <Cpu className="w-3.5 h-3.5 text-[#D4AE5D] shrink-0" />
+            <span className="truncate">AI API Setup</span>
+          </span>
+          <span
+            className={`text-[11px] font-medium shrink-0 ${
+              aiConfigured ? 'text-emerald-400' : 'text-amber-300'
+            }`}
+          >
+            {aiConfigured ? 'Active' : 'Setup'}
+          </span>
+        </button>
+      </div>
+
       {/* Local-First Storage & Connectivity Summary */}
-      <div className="px-4 py-4 border-t border-[#182B49] space-y-3 text-xs">
+      <div className="px-4 py-4 border-t border-[#182B49] dark:border-[#1A202C] space-y-3 text-xs">
         <div className="flex items-center justify-between text-slate-300">
           <span className="flex items-center gap-2">
             {isOnline ? (
@@ -116,7 +180,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             ) : (
               <WifiOff className="w-3.5 h-3.5 text-amber-400 shrink-0" />
             )}
-            <span>{isOnline ? 'Local + Cloud AI Ready' : 'Offline Chamber Mode'}</span>
+            <span>{isOnline ? 'Local + Server Ready' : 'Offline Chamber Mode'}</span>
           </span>
         </div>
 
@@ -131,7 +195,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         </div>
 
-        <div className="pt-2 border-t border-[#182B49] flex items-center justify-between gap-2">
+        <div className="pt-2 border-t border-[#182B49] dark:border-[#1A202C] flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="text-xs font-medium text-white truncate">
               {settings.advocateName}
@@ -145,7 +209,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               type="button"
               onClick={onLockChamber}
               title="Lock Chamber Vault"
-              className="p-2 rounded-md bg-[#132644] hover:bg-[#1B3359] text-[#D4AE5D] border border-[#243E67] transition-colors shrink-0"
+              className="p-2 rounded-lg bg-[#132644] dark:bg-[#0D1119] hover:bg-[#1B3359] dark:hover:bg-[#151B28] text-[#D4AE5D] border border-[#243E67] dark:border-[#232B3A] transition-colors shrink-0"
             >
               <Lock className="w-3.5 h-3.5" />
             </button>
@@ -154,7 +218,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               type="button"
               onClick={() => onSelectSection('vault')}
               title="Configure Chamber Password"
-              className="p-2 rounded-md bg-[#132644] hover:bg-[#1B3359] text-slate-300 border border-[#243E67] transition-colors shrink-0"
+              className="p-2 rounded-lg bg-[#132644] dark:bg-[#0D1119] hover:bg-[#1B3359] dark:hover:bg-[#151B28] text-slate-300 border border-[#243E67] dark:border-[#232B3A] transition-colors shrink-0"
             >
               <FileCheck2 className="w-3.5 h-3.5" />
             </button>

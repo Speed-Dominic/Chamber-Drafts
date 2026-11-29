@@ -21,8 +21,9 @@ import {
 import { getNormalizedChronologyEvents, getNormalizedParties, inferSideLabels } from './courtCompiler';
 import { base64ToUint8Array } from './documentEngine';
 import { redactMatterForCloudAI, restoreRedactedDraft, restoreStringsWithTokenMap } from './redaction';
+import { buildAiRequestHeaders } from './aiClient';
 
-export const CURRENT_BLUEPRINT_VERSION = 5;
+export const CURRENT_BLUEPRINT_VERSION = 6;
 
 export function inferSlotCategory(
   role: TemplateSlotRole,
@@ -112,9 +113,9 @@ function stripLeadingListMarker(text: string): string {
     .trim();
 }
 
-function formatElaboratePartyLine(member: PartyMember, idx: number): string {
+function formatElaboratePartyBody(member: PartyMember): string {
   if (member.isInstitutional) {
-    return `${idx + 1}. ${[
+    return `${[
       (member.name || '[INSTITUTION / STATE]').trim(),
       member.designation ? `Through ${member.designation.trim()}` : '',
       member.address ? member.address.trim() : '',
@@ -123,7 +124,7 @@ function formatElaboratePartyLine(member: PartyMember, idx: number): string {
       .join(', ')}.`;
   }
 
-  return `${idx + 1}. ${[
+  return `${[
     (member.name || '[FULL NAME REQUIRED]').trim(),
     member.relationName?.trim()
       ? `${member.relationType || 'S/o'} ${member.relationName.trim()}`
@@ -134,6 +135,10 @@ function formatElaboratePartyLine(member: PartyMember, idx: number): string {
   ]
     .filter(Boolean)
     .join(', ')}.`;
+}
+
+function formatElaboratePartyLine(member: PartyMember, idx: number): string {
+  return `${idx + 1}. ${formatElaboratePartyBody(member)}`;
 }
 
 function buildStandardPartySideSummary(
@@ -233,7 +238,7 @@ export async function inspectTemplateArchiveOnServer(
 }> {
   const resp = await fetch('/api/template/inspect', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: buildAiRequestHeaders(),
     body: JSON.stringify({ archiveBase64, fileName, useAI }),
   });
   const json = await resp.json();
@@ -368,10 +373,29 @@ export function buildTemplateClonePlan(
     stdGroupFollowingIndex.set(cur.nodeId, j + 1);
     i = j;
   }
+  // Pre-group elaborate_petitioner and elaborate_respondent per table (or paragraph stream)
+  const getGroupKey = (n: TemplateBlueprintNode) =>
+    n.kind === 'table_row' && n.nodeId.includes(':tbl:')
+      ? n.nodeId.replace(/:r:\d+$/, '')
+      : `${n.xmlPart}:para`;
+
+  const elabPetGroups = new Map<string, TemplateBlueprintNode[]>();
+  const elabRespGroups = new Map<string, TemplateBlueprintNode[]>();
+  for (const n of getNodesByRole('elaborate_petitioner')) {
+    const k = getGroupKey(n);
+    const list = elabPetGroups.get(k) || [];
+    list.push(n);
+    elabPetGroups.set(k, list);
+  }
+  for (const n of getNodesByRole('elaborate_respondent')) {
+    const k = getGroupKey(n);
+    const list = elabRespGroups.get(k) || [];
+    list.push(n);
+    elabRespGroups.set(k, list);
+  }
+
   const interimNodes = getNodesByRole('interim_relief');
   const prayerNodes = getNodesByRole('prayer');
-  const elabPetNodes = getNodesByRole('elaborate_petitioner');
-  const elabRespNodes = getNodesByRole('elaborate_respondent');
   const affidavitParaNodes = getNodesByRole('affidavit_para');
   const chronoRowNodes = getNodesByRole('chronology_row');
   const chronoTableKeysToDelete = new Set(
@@ -382,13 +406,81 @@ export function buildTemplateClonePlan(
       : []
   );
 
-  // Pre-mark any standalone INTERIM RELIEF heading for deletion if interim relief text is empty
+  // When Chronology is disabled, delete any standalone Chronology-page header/cause/signoff blocks
+  // bounded strictly on the Chronology page without ever touching Index, List of Docs, Memo, or Affidavit!
+  const chronoOrphanIdsToDelete = new Set<string>();
+  if (!includeChronology) {
+    const firstChronIdx = nodes.findIndex(
+      (n) => n.role === 'chronology_heading' || n.role === 'chronology_row'
+    );
+    const lastChronIdx = (() => {
+      for (let k = nodes.length - 1; k >= 0; k--) {
+        if (nodes[k].role === 'chronology_heading' || nodes[k].role === 'chronology_row') return k;
+      }
+      return -1;
+    })();
+
+    if (firstChronIdx > 0) {
+      const candidates: string[] = [];
+      let sawCourtHeading = false;
+      for (let k = firstChronIdx - 1; k >= 0 && firstChronIdx - k <= 10; k--) {
+        const cand = nodes[k];
+        if (cand.role === 'court_heading') {
+          candidates.push(cand.nodeId);
+          sawCourtHeading = true;
+          // Stop if this is the top court heading line ("IN THE HIGH COURT...") so we don't bleed into previous page
+          if (/HIGH\s+COURT|COURT\s+OF/i.test(cand.text)) break;
+          continue;
+        }
+        if (
+          cand.role === 'case_number' ||
+          cand.role === 'statutory_provisions' ||
+          cand.role === 'cause_title_repeat' ||
+          cand.role === 'standard_cause_title_petitioner' ||
+          cand.role === 'standard_cause_title_respondent' ||
+          (cand.role === 'keep_verbatim' &&
+            /^(?:VERSUS|VS\.?|V\/S\.?|BETWEEN|\.{2,}\s*(?:PETITIONER|APPLICANT|RESPONDENT|NON[-\s]?APPLICANT))/i.test(
+              cand.text.trim()
+            ))
+        ) {
+          candidates.push(cand.nodeId);
+          continue;
+        }
+        break;
+      }
+      if (sawCourtHeading) {
+        candidates.forEach((id) => chronoOrphanIdsToDelete.add(id));
+      }
+    }
+
+    if (lastChronIdx >= 0) {
+      for (let k = lastChronIdx + 1; k < nodes.length && k - lastChronIdx <= 6; k++) {
+        const nxt = nodes[k];
+        if (nxt.role === 'chronology_row') {
+          chronoOrphanIdsToDelete.add(nxt.nodeId);
+          continue;
+        }
+        if (nxt.role === 'counsel_signoff' || nxt.role === 'optional_deletable') {
+          chronoOrphanIdsToDelete.add(nxt.nodeId);
+          continue;
+        }
+        break;
+      }
+    }
+  }
+
+  // Only delete UNNUMBERED standalone INTERIM RELIEF heading when interim relief text is empty;
+  // numbered MP Writ/Civil headings like "8. INTERIM ORDER, IF PRAYED FOR" stay intact with "NIL".
   const interimHeadingIdsToDelete = new Set<string>();
   if (interimItems.length === 0 && interimNodes.length > 0) {
     const firstInterimIdx = nodes.findIndex((n) => n.nodeId === interimNodes[0].nodeId);
     if (firstInterimIdx > 0) {
       const prevNode = nodes[firstInterimIdx - 1];
-      if (/^\s*(INTERIM\s+RELIEF|INTERIM\s+PRAYER|AD[-\s]?INTERIM)\s*:?\s*$/i.test(prevNode.text.trim())) {
+      const isNumberedSection = /^\s*(?:\(\d+\)|\d+\.)/.test(prevNode.text.trim());
+      if (
+        !isNumberedSection &&
+        /^\s*(INTERIM\s+(?:RELIEF|PRAYER)|AD[-\s]?INTERIM)\s*:?\s*$/i.test(prevNode.text.trim())
+      ) {
         interimHeadingIdsToDelete.add(prevNode.nodeId);
       }
     }
@@ -403,17 +495,17 @@ export function buildTemplateClonePlan(
     annexureTablesMap.set(tblKey, list);
   }
 
-  // Helper to resolve numbering style from prototype
+  // Helper to resolve numbering style from prototype (check typed numberingPrefix BEFORE native isListItem!)
   const detectNumberingMode = (
     proto: TemplateBlueprintNode | undefined,
     fallback: 'manual_number' | 'manual_alpha' | 'none'
   ): CloneEditOperation['numberingMode'] => {
     if (!proto) return fallback;
-    if (proto.isListItem) return 'keep_native_list';
     if (proto.numberingPrefix) {
       if (/^\(?[A-Z]\)|^[A-Z]\./.test(proto.numberingPrefix)) return 'manual_alpha';
       if (/^\d/.test(proto.numberingPrefix)) return 'manual_number';
     }
+    if (proto.isListItem) return 'keep_native_list';
     return fallback;
   };
 
@@ -421,13 +513,13 @@ export function buildTemplateClonePlan(
     const node = nodes[nodeIdx];
     if (consumedNodeIds.has(node.nodeId)) continue;
 
-    if (interimHeadingIdsToDelete.has(node.nodeId)) {
+    if (interimHeadingIdsToDelete.has(node.nodeId) || chronoOrphanIdsToDelete.has(node.nodeId)) {
       operations.push({
         id: `op-${node.nodeId}`,
         nodeId: node.nodeId,
         xmlPart: node.xmlPart,
         kind: node.kind,
-        role: 'optional_deletable',
+        role: chronoOrphanIdsToDelete.has(node.nodeId) ? node.role : 'optional_deletable',
         action: 'delete',
         originalText: node.text,
       });
@@ -557,17 +649,25 @@ export function buildTemplateClonePlan(
       continue;
     }
 
-    // 4. Court Heading & Case Number
+    // 4. Court Heading & Case Number (Preserve template High Court wording; swap only bench if MP HC)
     if (node.role === 'court_heading') {
       let nextHeading = node.text;
-      if (/IN\s+THE\s+HIGH\s+COURT/i.test(node.text)) {
-        nextHeading = 'IN THE HIGH COURT OF MADHYA PRADESH';
-        if (/AT\s+(JABALPUR|INDORE|GWALIOR)/i.test(node.text)) {
-          nextHeading = `IN THE HIGH COURT OF MADHYA PRADESH ${resolveBenchHeadingLine(matter.court)}`;
+      const isMatterMpHc = /high\s+court\s+of\s+madhya\s+pradesh/i.test(matter.court);
+      if (
+        isMatterMpHc &&
+        /HIGH\s+COURT\s+(?:OF\s+)?(?:JUDICATURE\s+FOR\s+)?(?:MADHYA\s+PRADESH|M\.?\s*P\.?)/i.test(
+          node.text
+        )
+      ) {
+        if (/\bAT\s+(JABALPUR|INDORE|GWALIOR)\b/i.test(node.text)) {
+          nextHeading = node.text.replace(
+            /\bAT\s+(?:JABALPUR|INDORE|GWALIOR)\b/i,
+            resolveBenchHeadingLine(matter.court)
+          );
         }
-      } else if (/^AT\s+(JABALPUR|INDORE|GWALIOR)/i.test(node.text.trim())) {
+      } else if (isMatterMpHc && /^(AT\s+(?:JABALPUR|INDORE|GWALIOR)|PRINCIPAL\s+SEAT.*|BENCH\s+AT\s+(?:INDORE|GWALIOR))$/i.test(node.text.trim())) {
         nextHeading = resolveBenchHeadingLine(matter.court);
-      } else if (/IN\s+THE\s+COURT\s+OF/i.test(node.text)) {
+      } else if (!isMatterMpHc || /IN\s+THE\s+COURT\s+OF/i.test(node.text)) {
         nextHeading = matter.court.toUpperCase();
       }
       operations.push({
@@ -812,21 +912,188 @@ export function buildTemplateClonePlan(
       continue;
     }
 
-    // 6. Elaborate Petitioner(s) in Memo of Petition
+    // 5b. Repeated Standard Cause Title (Index, List of Docs, Chronology, Affidavit summary)
+    if (node.role === 'cause_title_repeat') {
+      if (node.kind === 'table_row' && node.cells && node.cells.length >= 2) {
+        const isResp = /\b(RESPONDENTS?|NON[-\s]?APPLICANTS?)\b/i.test(node.text);
+        const side = isResp ? stdResp : stdPet;
+        const nextCells = node.cells.map((c, idx) => {
+          if (idx === 0) return side.nameLine;
+          if (idx === node.cells!.length - 1) return side.roleLine;
+          return /^\s*[:\-–]\s*$/.test(c) ? c : '';
+        });
+        operations.push({
+          id: `op-${node.nodeId}`,
+          nodeId: node.nodeId,
+          xmlPart: node.xmlPart,
+          kind: node.kind,
+          role: node.role,
+          action: 'replace',
+          originalText: node.text,
+          repeatedRows: [nextCells],
+        });
+      } else {
+        const prefixMatch = node.text
+          .trim()
+          .match(/^(PETITIONERS?|APPLICANTS?|APPELLANTS?|REVISIONISTS?|RESPONDENTS?|NON[-\s]?APPLICANTS?)(\s*[-–—:]\s*)(.+)$/i);
+        let nextVal = node.text;
+        if (prefixMatch) {
+          const isRespSide = /^(?:RESPONDENT|NON)/i.test(prefixMatch[1]);
+          const lbl = isRespSide
+            ? respondents.length > 1
+              ? sideLabels.respondentPlural
+              : sideLabels.respondentSingular
+            : petitioners.length > 1
+              ? sideLabels.petitionerPlural
+              : sideLabels.petitionerSingular;
+          const summaryName = isRespSide ? stdResp.nameLine : stdPet.nameLine;
+          nextVal = `${lbl}${prefixMatch[2]}${summaryName}`;
+        } else {
+          const isRespSide = /\b(RESPONDENTS?|NON[-\s]?APPLICANTS?)\b/i.test(node.text);
+          const side = isRespSide ? stdResp : stdPet;
+          const tabMatch = node.text.match(/(\t+)\.{0,6}\s*(PETITIONERS?|APPLICANTS?|APPELLANTS?|REVISIONISTS?|RESPONDENTS?|NON[-\s]?APPLICANTS?)[^\n]*$/i);
+          nextVal = tabMatch ? `${side.nameLine}${tabMatch[1]}${side.roleLine}` : `${side.nameLine} (${side.roleLine.replace(/^\.+/, '')})`;
+        }
+        operations.push({
+          id: `op-${node.nodeId}`,
+          nodeId: node.nodeId,
+          xmlPart: node.xmlPart,
+          kind: node.kind,
+          role: node.role,
+          action: nextVal === node.text ? 'keep' : 'replace',
+          originalText: node.text,
+          newText: nextVal,
+        });
+      }
+      continue;
+    }
+
+    // 5c. Particulars of Cause / Order (Never keep stale prior-case data)
+    if (node.role === 'particulars_of_cause') {
+      const matterParticulars =
+        matter.relevantDates.trim() ||
+        matter.briefOfCase?.trim() ||
+        (matter.policeStationCrimeNo.trim()
+          ? `${matter.policeStationCrimeNo.trim()} (${matter.statutoryProvisions || ''})`.trim()
+          : '') ||
+        '[IMPUGNED ORDER / CAUSE PARTICULARS REQUIRED]';
+
+      if (node.kind === 'table_row' && node.cells && node.cells.length >= 2) {
+        const rowLower = node.text.toLowerCase();
+        const val =
+          /\b(?:date|impugned|order|memo)\b/i.test(rowLower) && matter.relevantDates.trim()
+            ? matter.relevantDates.trim()
+            : matterParticulars;
+        const nextCells = node.cells.map((c, ci) =>
+          ci === node.cells!.length - 1 ? val : c
+        );
+        operations.push({
+          id: `op-${node.nodeId}`,
+          nodeId: node.nodeId,
+          xmlPart: node.xmlPart,
+          kind: node.kind,
+          role: node.role,
+          action: 'replace',
+          originalText: node.text,
+          repeatedRows: [nextCells],
+        });
+      } else {
+        const labelMatch = node.text.match(
+          /^((?:\(\d+\)|\d+\.)?\s*(?:Particulars\s+of\s+[^:]+:|Date\s+of\s+(?:the\s+)?(?:Impugned\s+)?Order\s*:|Impugned\s+Order[^:]*:|Authority\s*:|Order\s+No\.?\s*:))\s*/i
+        );
+        const nextText = labelMatch ? `${labelMatch[1]} ${matterParticulars}` : matterParticulars;
+        operations.push({
+          id: `op-${node.nodeId}`,
+          nodeId: node.nodeId,
+          xmlPart: node.xmlPart,
+          kind: node.kind,
+          role: node.role,
+          action: 'replace',
+          originalText: node.text,
+          newText: nextText,
+        });
+      }
+      continue;
+    }
+
+    // Helper for Cause Table Column-Role Mapping (supports label | : | no. | details | designation)
+    const buildCauseTableRows = (
+      groupNodes: TemplateBlueprintNode[],
+      members: PartyMember[],
+      roleLine: string,
+      linesWithNum: string[]
+    ): string[][] => {
+      const colCount = groupNodes[0].cells?.length || 2;
+      const colRoles: Array<'label' | 'colon' | 'no' | 'designation' | 'details' | 'empty'> = [];
+      let detailsColIdx = -1;
+
+      for (let ci = 0; ci < colCount; ci++) {
+        const samples = groupNodes.map((gn) => (gn.cells?.[ci] || '').trim()).filter(Boolean);
+        if (
+          samples.some((s) =>
+            /^(?:PETITIONERS?|APPLICANTS?|APPELLANTS?|REVISIONISTS?|RESPONDENTS?|NON[-\s]?APPLICANTS?)\s*$/i.test(
+              s
+            )
+          )
+        ) {
+          colRoles[ci] = 'label';
+        } else if (samples.some((s) => /^[:\-–]$/.test(s))) {
+          colRoles[ci] = 'colon';
+        } else if (samples.some((s) => /^\(?\d{1,2}\)?\.?$/.test(s))) {
+          colRoles[ci] = 'no';
+        } else if (
+          samples.some((s) =>
+            /^\.{2,}\s*(?:PETITIONERS?|APPLICANTS?|APPELLANTS?|REVISIONISTS?|RESPONDENTS?|NON[-\s]?APPLICANTS?)/i.test(
+              s
+            )
+          )
+        ) {
+          colRoles[ci] = 'designation';
+        } else {
+          colRoles[ci] = 'empty';
+        }
+      }
+
+      // Identify details column (longest non-label/colon/no/designation text across groupNodes, or fallback after no/colon)
+      let maxLen = -1;
+      for (let ci = 0; ci < colCount; ci++) {
+        if (colRoles[ci] !== 'empty') continue;
+        const len = groupNodes.reduce((acc, gn) => acc + (gn.cells?.[ci] || '').trim().length, 0);
+        if (len > maxLen) {
+          maxLen = len;
+          detailsColIdx = ci;
+        }
+      }
+      if (detailsColIdx === -1) {
+        detailsColIdx = colRoles.findIndex((r) => r === 'empty');
+        if (detailsColIdx === -1) detailsColIdx = 0;
+      }
+      colRoles[detailsColIdx] = 'details';
+
+      const hasNoCol = colRoles.includes('no');
+      const protoCells = groupNodes[0].cells || [];
+
+      return members.map((member, idx) => {
+        const bodyText = hasNoCol ? formatElaboratePartyBody(member) : linesWithNum[idx];
+        return colRoles.map((cRole, ci) => {
+          if (cRole === 'label') return idx === 0 ? (protoCells[ci] || '').trim() : '';
+          if (cRole === 'colon') return idx === 0 ? (protoCells[ci] || ':').trim() : '';
+          if (cRole === 'no') return `${idx + 1}.`;
+          if (cRole === 'details') return bodyText;
+          if (cRole === 'designation') return idx === members.length - 1 ? roleLine : '';
+          return '';
+        });
+      });
+    };
+
+    // 6. Elaborate Petitioner(s) in Memo of Petition (Per-table/group!)
     if (node.role === 'elaborate_petitioner') {
-      if (elabPetNodes[0]?.nodeId === node.nodeId) {
-        const surplusIds = elabPetNodes.slice(1).map((n) => n.nodeId);
+      const grp = elabPetGroups.get(getGroupKey(node)) || [node];
+      if (grp[0]?.nodeId === node.nodeId) {
+        const surplusIds = grp.slice(1).map((n) => n.nodeId);
         surplusIds.forEach((id) => consumedNodeIds.add(id));
         if (node.kind === 'table_row' && node.cells && node.cells.length >= 2) {
-          const rows = elaboratePetLines.map((line, i) =>
-            node.cells!.map((_, ci) =>
-              ci === 0
-                ? line
-                : ci === node.cells!.length - 1 && i === elaboratePetLines.length - 1
-                  ? stdPet.roleLine
-                  : ''
-            )
-          );
+          const rows = buildCauseTableRows(grp, petitioners, stdPet.roleLine, elaboratePetLines);
           operations.push({
             id: `op-${node.nodeId}`,
             nodeId: node.nodeId,
@@ -856,21 +1123,14 @@ export function buildTemplateClonePlan(
       continue;
     }
 
-    // 7. Elaborate Respondent(s) in Memo of Petition
+    // 7. Elaborate Respondent(s) in Memo of Petition (Per-table/group!)
     if (node.role === 'elaborate_respondent') {
-      if (elabRespNodes[0]?.nodeId === node.nodeId) {
-        const surplusIds = elabRespNodes.slice(1).map((n) => n.nodeId);
+      const grp = elabRespGroups.get(getGroupKey(node)) || [node];
+      if (grp[0]?.nodeId === node.nodeId) {
+        const surplusIds = grp.slice(1).map((n) => n.nodeId);
         surplusIds.forEach((id) => consumedNodeIds.add(id));
         if (node.kind === 'table_row' && node.cells && node.cells.length >= 2) {
-          const rows = elaborateRespLines.map((line, i) =>
-            node.cells!.map((_, ci) =>
-              ci === 0
-                ? line
-                : ci === node.cells!.length - 1 && i === elaborateRespLines.length - 1
-                  ? stdResp.roleLine
-                  : ''
-            )
-          );
+          const rows = buildCauseTableRows(grp, respondents, stdResp.roleLine, elaborateRespLines);
           operations.push({
             id: `op-${node.nodeId}`,
             nodeId: node.nodeId,
@@ -983,21 +1243,56 @@ export function buildTemplateClonePlan(
       continue;
     }
 
-    // 8b. Optional Brief of the Case (when template already has dedicated Brief slot)
+    // 8b. Optional Brief of the Case / Mandatory Subject Matter in Brief
     if (node.role === 'brief_heading') {
+      const isMandatorySubjectRow = /^\s*(?:\(\d+\)|\d+\.)\s*SUBJECT\s+MATTER/i.test(node.text);
       operations.push({
         id: `op-${node.nodeId}`,
         nodeId: node.nodeId,
         xmlPart: node.xmlPart,
         kind: node.kind,
         role: node.role,
-        action: includeBrief ? 'keep' : 'delete',
+        action: includeBrief || isMandatorySubjectRow ? 'keep' : 'delete',
         originalText: node.text,
       });
       continue;
     }
 
     if (node.role === 'brief_of_case') {
+      if (node.kind === 'table_row' && node.cells && node.cells.length >= 2) {
+        const subjectFallback =
+          briefItems.join(' ') ||
+          splitCleanParagraphs(matter.facts)[0] ||
+          '[SUBJECT MATTER IN BRIEF REQUIRED]';
+        const isMandatorySubjectRow = /\bSUBJECT\s+MATTER\b/i.test(node.text);
+        if (!includeBrief && !isMandatorySubjectRow) {
+          operations.push({
+            id: `op-${node.nodeId}`,
+            nodeId: node.nodeId,
+            xmlPart: node.xmlPart,
+            kind: node.kind,
+            role: node.role,
+            action: 'delete',
+            originalText: node.text,
+          });
+        } else {
+          const nextCells = node.cells.map((c, ci) =>
+            ci === node.cells!.length - 1 ? subjectFallback : c
+          );
+          operations.push({
+            id: `op-${node.nodeId}`,
+            nodeId: node.nodeId,
+            xmlPart: node.xmlPart,
+            kind: node.kind,
+            role: node.role,
+            action: 'replace',
+            originalText: node.text,
+            repeatedRows: [nextCells],
+          });
+        }
+        continue;
+      }
+
       if (briefNodes[0]?.nodeId === node.nodeId) {
         const surplusIds = briefNodes.slice(1).map((n) => n.nodeId);
         surplusIds.forEach((id) => consumedNodeIds.add(id));
@@ -1110,31 +1405,61 @@ export function buildTemplateClonePlan(
       continue;
     }
 
-    // 11. Interim Relief (Delete if empty, replace/repeat if provided)
+    // 11. Interim Relief (Preserve 'NIL' for numbered MP Section 8 Interim Order when empty; delete otherwise)
     if (node.role === 'interim_relief') {
       if (interimNodes[0]?.nodeId === node.nodeId) {
         const surplusIds = interimNodes.slice(1).map((n) => n.nodeId);
         surplusIds.forEach((id) => consumedNodeIds.add(id));
+        const prevNode = nodeIdx > 0 ? nodes[nodeIdx - 1] : undefined;
+        const precededByNumberedInterim =
+          Boolean(prevNode) &&
+          /^\s*(?:\(\d+\)|\d+\.)\s*INTERIM/i.test(prevNode!.text.trim());
+        const originallyNil = /^(?:NIL|NONE|N\/A)\.?$/i.test(node.text.trim());
+
         if (interimItems.length === 0) {
-          operations.push({
-            id: `op-${node.nodeId}`,
-            nodeId: node.nodeId,
-            xmlPart: node.xmlPart,
-            kind: node.kind,
-            role: node.role,
-            action: 'delete',
-            originalText: node.text,
-          });
-          for (const extra of interimNodes.slice(1)) {
+          if (precededByNumberedInterim || originallyNil) {
             operations.push({
-              id: `op-${extra.nodeId}`,
-              nodeId: extra.nodeId,
-              xmlPart: extra.xmlPart,
-              kind: extra.kind,
-              role: extra.role,
-              action: 'delete',
-              originalText: extra.text,
+              id: `op-${node.nodeId}`,
+              nodeId: node.nodeId,
+              xmlPart: node.xmlPart,
+              kind: node.kind,
+              role: node.role,
+              action: node.text.trim().toUpperCase() === 'NIL' ? 'keep' : 'replace',
+              originalText: node.text,
+              newText: 'NIL',
             });
+            for (const extra of interimNodes.slice(1)) {
+              operations.push({
+                id: `op-${extra.nodeId}`,
+                nodeId: extra.nodeId,
+                xmlPart: extra.xmlPart,
+                kind: extra.kind,
+                role: extra.role,
+                action: 'delete',
+                originalText: extra.text,
+              });
+            }
+          } else {
+            operations.push({
+              id: `op-${node.nodeId}`,
+              nodeId: node.nodeId,
+              xmlPart: node.xmlPart,
+              kind: node.kind,
+              role: node.role,
+              action: 'delete',
+              originalText: node.text,
+            });
+            for (const extra of interimNodes.slice(1)) {
+              operations.push({
+                id: `op-${extra.nodeId}`,
+                nodeId: extra.nodeId,
+                xmlPart: extra.xmlPart,
+                kind: extra.kind,
+                role: extra.role,
+                action: 'delete',
+                originalText: extra.text,
+              });
+            }
           }
         } else {
           operations.push({
@@ -1176,11 +1501,12 @@ export function buildTemplateClonePlan(
       continue;
     }
 
-    // 13. Counsel Sign-Off (No Enrollment No. per user preference)
+    // 13. Counsel Sign-Off (Preserves Advocate Name cleanly; no Enrollment No.)
     if (node.role === 'counsel_signoff') {
       const sideTitle =
         petitioners.length > 1 ? sideLabels.petitionerPlural : sideLabels.petitionerSingular;
-      const counselBlock = `${settings.advocateName}\nCounsel for the ${sideTitle}`;
+      const advUpper = (settings.advocateName || 'ADVOCATE').trim().toUpperCase();
+      const counselBlock = `(${advUpper})\nCounsel for the ${sideTitle}`;
 
       if (node.kind === 'table_row' && node.cells && node.cells.length >= 2) {
         const nextCells = node.cells.map((cell) => {
@@ -1209,8 +1535,16 @@ export function buildTemplateClonePlan(
         const hasPlace = /PLACE\s*:/i.test(node.text);
         const hasDate = /DATE\s*:/i.test(node.text);
         const hasCounsel = /COUNSEL|ADVOCATE/i.test(node.text);
-        if (hasPlace && hasCounsel) {
-          nextSignoff = `Place: ${place}${tabSep}(${settings.advocateName}) Counsel for the ${sideTitle}`;
+        const isParenAdvName = /^\([A-Za-z.\s]{3,60}\)$/.test(node.text.trim());
+        const nextIsCounsel =
+          nodeIdx + 1 < nodes.length && /COUNSEL\s+FOR|ADVOCATE\s+FOR/i.test(nodes[nodeIdx + 1].text);
+        const prevWasParenAdv =
+          nodeIdx > 0 && /^\([A-Za-z.\s]{3,60}\)$/.test(nodes[nodeIdx - 1].text.trim());
+
+        if (isParenAdvName) {
+          nextSignoff = `(${advUpper})`;
+        } else if (hasPlace && hasCounsel) {
+          nextSignoff = `Place: ${place}${tabSep}(${advUpper}) Counsel for the ${sideTitle}`;
         } else if (hasDate && hasCounsel) {
           nextSignoff = `Date: ${today}${tabSep}Counsel for the ${sideTitle}`;
         } else if (hasPlace && hasDate) {
@@ -1220,7 +1554,11 @@ export function buildTemplateClonePlan(
         } else if (hasDate) {
           nextSignoff = `Date: ${today}`;
         } else if (hasCounsel) {
-          nextSignoff = counselBlock;
+          nextSignoff = prevWasParenAdv
+            ? `Counsel for the ${sideTitle}`
+            : nextIsCounsel
+              ? `(${advUpper})`
+              : counselBlock;
         }
         operations.push({
           id: `op-${node.nodeId}`,
@@ -1252,7 +1590,21 @@ export function buildTemplateClonePlan(
     }
 
     if (node.role === 'affidavit_verification') {
-      const nextVerification = `I, ${(deponent.name || '[DEPONENT NAME]').trim()}, the above-named deponent do hereby verify that the contents of this affidavit are true and correct to my knowledge and record.\nVerified at ${place} on this ${today}.`;
+      const statementOnly = `I, ${(deponent.name || '[DEPONENT NAME]').trim()}, the above-named deponent do hereby verify that the contents of this affidavit are true and correct to my knowledge and record.`;
+      const verifiedAtOnly = `Verified at ${place} on this ${today}.`;
+      const isVerifiedAtLine = /^\s*Verified\s+at\b/i.test(node.text);
+      const hasSeparateVerifiedAtSibling = nodes.some(
+        (other, oi) =>
+          oi > nodeIdx &&
+          oi <= nodeIdx + 3 &&
+          other.role === 'affidavit_verification' &&
+          /^\s*Verified\s+at\b/i.test(other.text)
+      );
+      const nextVerification = isVerifiedAtLine
+        ? verifiedAtOnly
+        : hasSeparateVerifiedAtSibling
+          ? statementOnly
+          : `${statementOnly}\n${verifiedAtOnly}`;
       operations.push({
         id: `op-${node.nodeId}`,
         nodeId: node.nodeId,
@@ -1342,52 +1694,86 @@ export function buildTemplateClonePlan(
         }
 
         const colCount = node.cells?.length || 4;
+        const normalizeRowLength = (row: string[]): string[] => {
+          const out = row.slice(0, colCount);
+          while (out.length < colCount) out.push('');
+          return out;
+        };
+
         const mapRowByHeader = (anx: CaseMatter['annexures'][number], idx: number): string[] => {
-          const sNoVal = `${startingSNo + idx}.`;
+          const sNoVal = node.cellHasNumPr?.[0] ? '' : `${startingSNo + idx}.`;
           const descVal = anx.description || 'Supporting Document';
           const dateVal = anx.date || '—';
-          const labelVal = anx.label || `P/${idx + 1}`;
+          const rawLabel = (anx.label || `P/${idx + 1}`).trim();
+          const labelVal = rawLabel.replace(/^ANNEXURE\s*[-:]?\s*/i, '').trim() || `P/${idx + 1}`;
+          const origCopyVal = anx.isOriginal ? 'Original' : 'Copy';
           const pageVal = anx.pages || '—';
 
-          if (headerCells.length === colCount) {
-            return headerCells.map((hdr, ci) => {
-              const h = hdr.trim().toUpperCase();
-              if (/^(S\.?\s*NO|SR\.?\s*NO|#)/.test(h)) return sNoVal;
-              if (/\b(DATE)\b/.test(h)) return dateVal;
-              if (/\b(ANNEXURE|DOC\.?\s*NO|MARK|EXHIBIT)\b/.test(h)) return labelVal;
-              if (/\b(PAGE|PAGES|P\.?\s*NO)\b/.test(h)) return pageVal;
-              if (/\b(PARTICULAR|DESCRIPTION|DOCUMENT|DETAILS)\b/.test(h)) {
-                const hasAnnexCol = headerCells.some((c) =>
-                  /\b(ANNEXURE|DOC\.?\s*NO|MARK|EXHIBIT)\b/i.test(c)
-                );
-                return hasAnnexCol ? descVal : `${descVal} (${labelVal})`;
+          if (headerCells.length > 0) {
+            const hasAnnexCol = headerCells.some((c) =>
+              /\b(?:ANNEXURES?|DOC\.?\s*NO|MARK|EXHIBIT)\b/i.test(c)
+            );
+            const mapped: string[] = [];
+            for (let ci = 0; ci < colCount; ci++) {
+              if (node.cellHasNumPr?.[ci]) {
+                mapped.push('');
+                continue;
               }
-              return ci === 0 ? sNoVal : descVal;
-            });
+              const h = (headerCells[ci] || '').trim().toUpperCase();
+              if (/^(?:S\.?\s*NO|SR\.?\s*NO|#)/.test(h)) {
+                mapped.push(sNoVal);
+              } else if (/\bDATE\b/.test(h)) {
+                mapped.push(dateVal);
+              } else if (/\b(?:ANNEXURES?|DOC\.?\s*NO|MARK|EXHIBIT)\b/.test(h)) {
+                mapped.push(labelVal);
+              } else if (/\b(?:ORIGINAL|COPY)\b/.test(h)) {
+                mapped.push(origCopyVal);
+              } else if (/\b(?:PAGE|PAGES|P\.?\s*NO)\b/.test(h)) {
+                mapped.push(pageVal);
+              } else if (/\b(?:PARTICULARS?|DESCRIPTION|DOCUMENT|DETAILS)\b/.test(h)) {
+                mapped.push(hasAnnexCol ? descVal : `${descVal} (${labelVal})`);
+              } else {
+                mapped.push('');
+              }
+            }
+            return normalizeRowLength(mapped);
           }
 
           if (colCount === 2) {
-            return [`${startingSNo + idx}. ${descVal}`, labelVal];
+            return [node.cellHasNumPr?.[0] ? descVal : `${startingSNo + idx}. ${descVal}`, labelVal];
           }
           if (colCount === 3) {
             return [sNoVal, `${descVal} (${labelVal})`, pageVal];
           }
           if (colCount >= 5) {
-            return [sNoVal, descVal, dateVal, labelVal, pageVal];
+            return normalizeRowLength([sNoVal, descVal, dateVal, labelVal, pageVal]);
           }
           return [sNoVal, descVal, labelVal, pageVal];
         };
 
+        const emptyRowBase = (): string[] => {
+          if (headerCells.length > 0) {
+            const mapped = Array.from({ length: colCount }, (_, ci) => {
+              if (node.cellHasNumPr?.[ci]) return '';
+              const h = (headerCells[ci] || '').trim().toUpperCase();
+              if (/^(?:S\.?\s*NO|SR\.?\s*NO|#)/.test(h)) return `${startingSNo}.`;
+              if (/\b(?:PARTICULARS?|DESCRIPTION|DOCUMENT|DETAILS)\b/.test(h)) return 'No Annexures Listed';
+              return '—';
+            });
+            return normalizeRowLength(mapped);
+          }
+          if (colCount === 2) return ['No Annexures Listed', '—'];
+          if (colCount === 3) return [node.cellHasNumPr?.[0] ? '' : `${startingSNo}.`, 'No Annexures Listed', '—'];
+          return normalizeRowLength([
+            node.cellHasNumPr?.[0] ? '' : `${startingSNo}.`,
+            'No Annexures Listed',
+            '—',
+            '—',
+          ]);
+        };
+
         const rows: string[][] =
-          matter.annexures.length > 0
-            ? matter.annexures.map(mapRowByHeader)
-            : [
-                colCount === 2
-                  ? ['No Annexures Listed', '—']
-                  : colCount === 3
-                    ? [`${startingSNo}.`, 'No Annexures Listed', '—']
-                    : [`${startingSNo}.`, 'No Annexures Listed', '—', '—'],
-              ];
+          matter.annexures.length > 0 ? matter.annexures.map(mapRowByHeader) : [emptyRowBase()];
 
         operations.push({
           id: `op-${node.nodeId}`,
@@ -1454,7 +1840,7 @@ export async function fitClonePlanWithAI(
 
   const resp = await fetch('/api/template/fit-content', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: buildAiRequestHeaders(),
     body: JSON.stringify({
       court: matter.court,
       proceedingName: matter.proceedingName,
@@ -1660,7 +2046,7 @@ export async function generateBriefOfCaseWithAI(
 
   const resp = await fetch('/api/ai/brief', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: buildAiRequestHeaders(),
     body: JSON.stringify(payload),
   });
   const json = await resp.json();
@@ -1759,7 +2145,7 @@ export async function buildAISelectiveClonePlan(
 
   const resp = await fetch('/api/template/ai-selective-plan', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: buildAiRequestHeaders(),
     body: JSON.stringify({
       court: matter.court,
       proceedingName: matter.proceedingName,
@@ -1825,25 +2211,90 @@ export async function buildAISelectiveClonePlan(
     surplusNodeIdsToDelete?: string[];
   };
 
-  const decisions = Array.isArray(json.decisions) ? (json.decisions as AIDecision[]) : [];
-  if (decisions.length === 0) return baselinePlan;
+  const rawDecisions = Array.isArray(json.decisions) ? (json.decisions as AIDecision[]) : [];
+  if (rawDecisions.length === 0) return baselinePlan;
 
-  const decisionByNodeId = new Map<string, AIDecision>(
-    decisions.map((d) => [d.nodeId, d])
-  );
   const nodeById = new Map<string, TemplateBlueprintNode>(nodes.map((n) => [n.nodeId, n]));
+  const getTblKey = (n: TemplateBlueprintNode) =>
+    n.kind === 'table_row' && n.nodeId.includes(':tbl:')
+      ? n.nodeId.replace(/:r:\d+$/, '')
+      : `${n.xmlPart}:para`;
+  const isNodeConstantVerbatim = (n?: TemplateBlueprintNode): boolean =>
+    Boolean(
+      n &&
+        (n.lockMode === 'keep_verbatim' ||
+          n.role === 'keep_verbatim' ||
+          ((n.category || inferSlotCategory(n.role, n.lockMode)) === 'constant' &&
+            n.role !== 'brief_heading' &&
+            n.role !== 'chronology_heading'))
+    );
+
+  // Validate AI decisions strictly BEFORE accepting surplus deletions or overrides
+  const validatedDecisionByNodeId = new Map<string, AIDecision>();
   const aiSurplusCoveredIds = new Set<string>();
-  for (const d of decisions) {
-    if (d.action === 'clone_repeat' && Array.isArray(d.surplusNodeIdsToDelete)) {
-      for (const sid of d.surplusNodeIdsToDelete) {
-        if (sid !== d.nodeId) aiSurplusCoveredIds.add(sid);
+  const guardWarnings: string[] = [];
+
+  for (const d of rawDecisions) {
+    const tplNode = nodeById.get(d.nodeId);
+    if (!tplNode) continue;
+    if (isNodeConstantVerbatim(tplNode)) {
+      guardWarnings.push(`Ignored invalid AI edit targeting constant/verbatim slot (${tplNode.nodeId}).`);
+      continue;
+    }
+    if (
+      d.action === 'delete' &&
+      (tplNode.kind === 'heading' ||
+        tplNode.role === 'facts_heading' ||
+        tplNode.role === 'grounds_heading' ||
+        tplNode.role === 'affidavit_heading')
+    ) {
+      guardWarnings.push(`Blocked AI deletion of structural heading (${tplNode.nodeId}).`);
+      continue;
+    }
+    if (d.action === 'replace' && tplNode.kind === 'table_row') {
+      const expectedCols = tplNode.cells?.length || 0;
+      if (
+        !Array.isArray(d.repeatedRows) ||
+        d.repeatedRows.length === 0 ||
+        (expectedCols > 0 && d.repeatedRows[0].length !== expectedCols)
+      ) {
+        guardWarnings.push(`Blocked AI table_row replace with invalid/mismatched cells (${tplNode.nodeId}).`);
+        continue;
       }
     }
+    if (d.action === 'clone_repeat' && tplNode.kind === 'table_row') {
+      const expectedCols = tplNode.cells?.length || 0;
+      if (
+        !Array.isArray(d.repeatedRows) ||
+        (expectedCols > 0 && d.repeatedRows.some((r) => !Array.isArray(r) || r.length !== expectedCols))
+      ) {
+        guardWarnings.push(`Blocked AI table_row clone_repeat with mismatched column count (${tplNode.nodeId}).`);
+        continue;
+      }
+    }
+
+    let validSurplus: string[] | undefined;
+    if (d.action === 'clone_repeat' && Array.isArray(d.surplusNodeIdsToDelete)) {
+      const parentTblKey = getTblKey(tplNode);
+      validSurplus = [];
+      for (const sid of d.surplusNodeIdsToDelete) {
+        if (sid === d.nodeId) continue;
+        const sNode = nodeById.get(sid);
+        if (!sNode || isNodeConstantVerbatim(sNode)) continue;
+        if (sNode.role !== tplNode.role) continue;
+        if (tplNode.kind === 'table_row' && getTblKey(sNode) !== parentTblKey) continue;
+        validSurplus.push(sid);
+        aiSurplusCoveredIds.add(sid);
+      }
+    }
+
+    validatedDecisionByNodeId.set(d.nodeId, {
+      ...d,
+      surplusNodeIdsToDelete: validSurplus,
+    });
   }
 
   const nextOps: CloneEditOperation[] = [];
-  const handledNodeIds = new Set<string>();
-
   for (const baseOp of baselinePlan.operations) {
     // Preserve synthetic insert_before operations (e.g. opted-in Brief of the Case when template lacks a slot)
     if (baseOp.action === 'insert_before') {
@@ -1851,7 +2302,6 @@ export async function buildAISelectiveClonePlan(
       continue;
     }
 
-    handledNodeIds.add(baseOp.nodeId);
     const tplNode = nodeById.get(baseOp.nodeId);
 
     // Keep disabled optional deletions enforced cleanly regardless of AI decision
@@ -1863,18 +2313,12 @@ export async function buildAISelectiveClonePlan(
       nextOps.push(baseOp);
       continue;
     }
-    if (
-      tplNode &&
-      (tplNode.lockMode === 'keep_verbatim' ||
-        ((tplNode.category || inferSlotCategory(tplNode.role, tplNode.lockMode)) === 'constant' &&
-          tplNode.role !== 'brief_heading' &&
-          tplNode.role !== 'chronology_heading'))
-    ) {
+    if (isNodeConstantVerbatim(tplNode)) {
       nextOps.push(baseOp);
       continue;
     }
 
-    const aiDec = decisionByNodeId.get(baseOp.nodeId);
+    const aiDec = validatedDecisionByNodeId.get(baseOp.nodeId);
     if (aiSurplusCoveredIds.has(baseOp.nodeId) && aiDec?.action !== 'clone_repeat') {
       continue;
     }
@@ -1923,9 +2367,10 @@ export async function buildAISelectiveClonePlan(
       const nextRows = Array.isArray(aiDec.repeatedRows)
         ? aiDec.repeatedRows.map((row) => row.map((cell) => restoreString(String(cell || ''))))
         : baseOp.repeatedRows;
-      const nextSurplus = Array.isArray(aiDec.surplusNodeIdsToDelete)
-        ? aiDec.surplusNodeIdsToDelete.filter((sid) => sid !== baseOp.nodeId)
-        : baseOp.surplusNodeIdsToDelete;
+      const nextSurplus =
+        aiDec.surplusNodeIdsToDelete !== undefined
+          ? aiDec.surplusNodeIdsToDelete
+          : baseOp.surplusNodeIdsToDelete;
       nextOps.push({
         ...baseOp,
         action: 'clone_repeat',
@@ -1937,8 +2382,35 @@ export async function buildAISelectiveClonePlan(
     }
   }
 
+  // Post-merge invariant check: ensure all non-chronology keep_verbatim nodes preserved in original order
+  // and every table_row op still has valid matching column structure.
+  const expectedVerbatimIds = baselinePlan.operations
+    .filter((op) => {
+      const n = nodeById.get(op.nodeId);
+      return op.action === 'keep' && isNodeConstantVerbatim(n);
+    })
+    .map((op) => op.nodeId);
+  const actualKeptIds = nextOps
+    .filter((op) => {
+      const n = nodeById.get(op.nodeId);
+      return op.action === 'keep' && isNodeConstantVerbatim(n);
+    })
+    .map((op) => op.nodeId);
+
+  const verbatimOrderIntact =
+    expectedVerbatimIds.length === actualKeptIds.length &&
+    expectedVerbatimIds.every((id, idx) => actualKeptIds[idx] === id);
+
+  const tableRowsIntact = nextOps.every((op) => {
+    if (op.kind !== 'table_row' || op.action === 'keep' || op.action === 'delete') return true;
+    const n = nodeById.get(op.nodeId);
+    const expectedCols = n?.cells?.length || 0;
+    if (!op.repeatedRows || op.repeatedRows.length === 0) return false;
+    return expectedCols === 0 || op.repeatedRows.every((r) => r.length === expectedCols);
+  });
+
   const diffs: AIFitChangeItem[] = [];
-  const materialWarnings: string[] = [];
+  const materialWarnings: string[] = [...guardWarnings];
   const baselineById = new Map(baselinePlan.operations.map((o) => [o.nodeId, o]));
   const combinedAiOut = nextOps
     .map((o) => o.newText || o.repeatedItems?.join('\n') || o.repeatedRows?.flat().join(' ') || '')
@@ -1984,6 +2456,25 @@ export async function buildAISelectiveClonePlan(
         warnings: [],
       });
     }
+  }
+
+  if (!verbatimOrderIntact || !tableRowsIntact) {
+    materialWarnings.push(
+      'AI selective plan violated verbatim-order or table-column invariants; automatically reverted to deterministic clone plan.'
+    );
+    return {
+      ...baselinePlan,
+      fittedWithAI: false,
+      aiComparison: {
+        generatedAt: new Date().toISOString(),
+        mode: 'ai_selective_plan',
+        changedCount: 0,
+        preservedRedactionTokens,
+        missingRedactionTokens,
+        materialWarnings,
+        diffs: [],
+      },
+    };
   }
 
   const aiComparison: AIFitComparisonReport = {

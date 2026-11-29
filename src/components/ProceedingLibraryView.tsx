@@ -99,12 +99,12 @@ export const ProceedingLibraryView: React.FC<ProceedingLibraryViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Header & Controls */}
-      <div className="bg-white border border-slate-200 rounded-lg p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="bg-white dark:bg-[#07090D] border border-slate-200 dark:border-[#1E2533] rounded-xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-semibold text-[#0A1628]">
+          <h2 className="text-lg font-semibold text-[#0A1628] dark:text-slate-100">
             Expandable Legal Proceeding Library
           </h2>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
             Organized by Madhya Pradesh jurisdiction. Add custom categories or proceeding types anytime without rebuilding the application.
           </p>
         </div>
@@ -115,12 +115,12 @@ export const ProceedingLibraryView: React.FC<ProceedingLibraryViewProps> = ({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Filter proceedings..."
-            className="px-3 py-2 text-sm border border-slate-300 rounded-md w-56 focus:outline-none focus:border-[#0A1628]"
+            className="px-3 py-2 text-sm border border-slate-300 dark:border-[#232B3A] rounded-lg w-56 bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-[#0A1628] dark:focus:border-[#C59B43]"
           />
           <button
             type="button"
             onClick={() => setShowAddCategory((v) => !v)}
-            className="px-3.5 py-2 text-xs font-medium bg-[#0A1628] hover:bg-[#132644] text-white rounded-md flex items-center gap-1.5 whitespace-nowrap"
+            className="px-3.5 py-2 text-xs font-medium bg-[#0A1628] dark:bg-[#C59B43] hover:bg-[#132644] dark:hover:bg-[#D4AE5D] text-white dark:text-black rounded-lg flex items-center gap-1.5 whitespace-nowrap transition-colors"
           >
             <FolderPlus className="w-3.5 h-3.5" />
             Add Proceeding Category
@@ -132,14 +132,14 @@ export const ProceedingLibraryView: React.FC<ProceedingLibraryViewProps> = ({
       {showAddCategory && (
         <form
           onSubmit={handleAddCategory}
-          className="bg-white border border-[#B4882E] rounded-lg p-5 space-y-4"
+          className="bg-white dark:bg-[#07090D] border border-[#B4882E] dark:border-[#C59B43]/60 rounded-xl p-5 space-y-4"
         >
-          <h3 className="text-sm font-semibold text-[#0A1628]">
+          <h3 className="text-sm font-semibold text-[#0A1628] dark:text-slate-100">
             Create New Proceeding Category
           </h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                 Category Name
               </label>
               <input
@@ -148,11 +148,11 @@ export const ProceedingLibraryView: React.FC<ProceedingLibraryViewProps> = ({
                 value={newCatName}
                 onChange={(e) => setNewCatName(e.target.value)}
                 placeholder="e.g., Revenue & Land Proceedings / Consumer / Arbitration"
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                 Description
               </label>
               <input
@@ -160,7 +160,7 @@ export const ProceedingLibraryView: React.FC<ProceedingLibraryViewProps> = ({
                 value={newCatDesc}
                 onChange={(e) => setNewCatDesc(e.target.value)}
                 placeholder="Scope of courts, boards, or tribunals covered..."
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
               />
             </div>
           </div>
@@ -168,13 +168,13 @@ export const ProceedingLibraryView: React.FC<ProceedingLibraryViewProps> = ({
             <button
               type="button"
               onClick={() => setShowAddCategory(false)}
-              className="px-3 py-1.5 text-xs font-medium border border-slate-300 rounded-md text-slate-700"
+              className="px-3 py-1.5 text-xs font-medium border border-slate-300 dark:border-[#232B3A] rounded-lg text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#111622]"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="px-4 py-1.5 text-xs font-medium bg-[#B4882E] text-white rounded-md"
+              className="px-4 py-1.5 text-xs font-semibold bg-[#B4882E] dark:bg-[#C59B43] text-white dark:text-black rounded-lg hover:bg-[#9C7322] dark:hover:bg-[#D4AE5D]"
             >
               Save Category
             </button>
@@ -201,26 +201,26 @@ export const ProceedingLibraryView: React.FC<ProceedingLibraryViewProps> = ({
           const isExpanded = expandedIds[cat.id] ?? true;
 
           return (
-            <section key={cat.id} className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-              <div className="px-5 py-4 flex items-center justify-between gap-4 bg-slate-50/60 border-b border-slate-200">
+            <section key={cat.id} className="bg-white dark:bg-[#07090D] border border-slate-200 dark:border-[#1E2533] rounded-xl overflow-hidden">
+              <div className="px-5 py-4 flex items-center justify-between gap-4 bg-slate-50/60 dark:bg-[#0B0E14] border-b border-slate-200 dark:border-[#1E2533]">
                 <button
                   type="button"
                   onClick={() => toggleCategory(cat.id)}
                   className="flex items-center gap-3 text-left min-w-0 flex-1"
                 >
                   {isExpanded ? (
-                    <ChevronDown className="w-4 h-4 text-[#0A1628] shrink-0" />
+                    <ChevronDown className="w-4 h-4 text-[#0A1628] dark:text-[#C59B43] shrink-0" />
                   ) : (
-                    <ChevronRight className="w-4 h-4 text-[#0A1628] shrink-0" />
+                    <ChevronRight className="w-4 h-4 text-[#0A1628] dark:text-[#C59B43] shrink-0" />
                   )}
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <h3 className="text-sm font-semibold text-[#0A1628]">{cat.name}</h3>
-                      <span className="text-xs font-mono-tabular text-slate-500">
+                      <h3 className="text-sm font-semibold text-[#0A1628] dark:text-slate-100">{cat.name}</h3>
+                      <span className="text-xs font-mono-tabular text-slate-500 dark:text-slate-400">
                         ({filteredItems.length})
                       </span>
                     </div>
-                    <p className="text-xs text-slate-500 truncate">{cat.description}</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 truncate">{cat.description}</p>
                   </div>
                 </button>
 
@@ -230,7 +230,7 @@ export const ProceedingLibraryView: React.FC<ProceedingLibraryViewProps> = ({
                     setAddingToCatId(cat.id);
                     setExpandedIds((prev) => ({ ...prev, [cat.id]: true }));
                   }}
-                  className="px-3 py-1.5 text-xs font-medium border border-slate-300 bg-white hover:bg-slate-50 rounded-md flex items-center gap-1 whitespace-nowrap shrink-0"
+                  className="px-3 py-1.5 text-xs font-medium border border-slate-300 dark:border-[#232B3A] bg-white dark:bg-[#0D1119] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#131926] rounded-lg flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   Add Proceeding Type
@@ -238,10 +238,10 @@ export const ProceedingLibraryView: React.FC<ProceedingLibraryViewProps> = ({
               </div>
 
               {isExpanded && (
-                <div className="divide-y divide-slate-100">
+                <div className="divide-y divide-slate-100 dark:divide-[#161B26]">
                   {addingToCatId === cat.id && (
-                    <form onSubmit={handleAddProceedingType} className="p-5 bg-amber-50/40 space-y-3">
-                      <div className="text-xs font-semibold text-[#0A1628]">
+                    <form onSubmit={handleAddProceedingType} className="p-5 bg-amber-50/40 dark:bg-[#0D1119] space-y-3">
+                      <div className="text-xs font-semibold text-[#0A1628] dark:text-[#C59B43]">
                         New Proceeding Type under {cat.name}
                       </div>
                       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -251,19 +251,19 @@ export const ProceedingLibraryView: React.FC<ProceedingLibraryViewProps> = ({
                           value={newProcName}
                           onChange={(e) => setNewProcName(e.target.value)}
                           placeholder="Proceeding Name (e.g., Sec. 138 NI Act Complaint)"
-                          className="px-3 py-2 text-xs border border-slate-300 rounded-md bg-white"
+                          className="px-3 py-2 text-xs border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#07090D] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                         />
                         <input
                           type="text"
                           value={newProcCode}
                           onChange={(e) => setNewProcCode(e.target.value)}
                           placeholder="Filing Code (e.g., SC-NIA)"
-                          className="px-3 py-2 text-xs border border-slate-300 rounded-md bg-white"
+                          className="px-3 py-2 text-xs border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#07090D] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                         />
                         <select
                           value={newProcCourt}
                           onChange={(e) => setNewProcCourt(e.target.value)}
-                          className="px-3 py-2 text-xs border border-slate-300 rounded-md bg-white"
+                          className="px-3 py-2 text-xs border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#07090D] text-slate-900 dark:text-slate-100"
                         >
                           {MADHYA_PRADESH_COURTS.map((c) => (
                             <option key={c} value={c}>
@@ -276,7 +276,7 @@ export const ProceedingLibraryView: React.FC<ProceedingLibraryViewProps> = ({
                         <select
                           value={newProcRegime}
                           onChange={(e) => setNewProcRegime(e.target.value as StatutoryRegime)}
-                          className="px-3 py-2 text-xs border border-slate-300 rounded-md bg-white"
+                          className="px-3 py-2 text-xs border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#07090D] text-slate-900 dark:text-slate-100"
                         >
                           {REGIME_OPTIONS.map((r) => (
                             <option key={r} value={r}>
@@ -289,7 +289,7 @@ export const ProceedingLibraryView: React.FC<ProceedingLibraryViewProps> = ({
                           value={newProcProvisions}
                           onChange={(e) => setNewProcProvisions(e.target.value)}
                           placeholder="Default Statutory Provisions"
-                          className="px-3 py-2 text-xs border border-slate-300 rounded-md bg-white"
+                          className="px-3 py-2 text-xs border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#07090D] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                         />
                       </div>
                       <input
@@ -297,19 +297,19 @@ export const ProceedingLibraryView: React.FC<ProceedingLibraryViewProps> = ({
                         value={newProcDesc}
                         onChange={(e) => setNewProcDesc(e.target.value)}
                         placeholder="Short description of relief / procedure..."
-                        className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md bg-white"
+                        className="w-full px-3 py-2 text-xs border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#07090D] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                       />
                       <div className="flex justify-end gap-2">
                         <button
                           type="button"
                           onClick={() => setAddingToCatId(null)}
-                          className="px-3 py-1.5 text-xs border border-slate-300 rounded bg-white"
+                          className="px-3 py-1.5 text-xs border border-slate-300 dark:border-[#232B3A] rounded-lg bg-white dark:bg-[#07090D] text-slate-700 dark:text-slate-300"
                         >
                           Cancel
                         </button>
                         <button
                           type="submit"
-                          className="px-3.5 py-1.5 text-xs font-medium bg-[#0A1628] text-white rounded"
+                          className="px-3.5 py-1.5 text-xs font-semibold bg-[#0A1628] dark:bg-[#C59B43] text-white dark:text-black rounded-lg"
                         >
                           Save Proceeding Type
                         </button>
@@ -318,34 +318,34 @@ export const ProceedingLibraryView: React.FC<ProceedingLibraryViewProps> = ({
                   )}
 
                   {filteredItems.length === 0 ? (
-                    <div className="p-5 text-xs text-slate-500">
+                    <div className="p-5 text-xs text-slate-500 dark:text-slate-400">
                       No proceeding types in this category yet. Click &ldquo;Add Proceeding Type&rdquo; above.
                     </div>
                   ) : (
                     filteredItems.map((item) => (
                       <div
                         key={item.id}
-                        className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/70"
+                        className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/70 dark:hover:bg-[#0D1119] transition-colors"
                       >
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
-                            <Scale className="w-3.5 h-3.5 text-[#B4882E] shrink-0" />
-                            <span className="text-sm font-semibold text-[#0A1628]">
+                            <Scale className="w-3.5 h-3.5 text-[#B4882E] dark:text-[#C59B43] shrink-0" />
+                            <span className="text-sm font-semibold text-[#0A1628] dark:text-slate-100">
                               {item.name}
                             </span>
-                            <span className="text-xs font-mono-tabular text-slate-500">
+                            <span className="text-xs font-mono-tabular text-slate-500 dark:text-slate-400">
                               [{item.code}]
                             </span>
                           </div>
-                          <div className="text-xs text-slate-600 mt-1">{item.description}</div>
-                          <div className="text-[11px] text-slate-500 mt-0.5">
+                          <div className="text-xs text-slate-600 dark:text-slate-300 mt-1">{item.description}</div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                             {item.defaultCourt} · {item.defaultProvisions}
                           </div>
                         </div>
                         <button
                           type="button"
                           onClick={() => onStartProceedingDraft(item.id)}
-                          className="px-3.5 py-1.5 text-xs font-medium bg-[#0A1628] hover:bg-[#132644] text-white rounded-md whitespace-nowrap shrink-0"
+                          className="px-3.5 py-1.5 text-xs font-medium bg-[#0A1628] dark:bg-[#C59B43] hover:bg-[#132644] dark:hover:bg-[#D4AE5D] text-white dark:text-black rounded-lg whitespace-nowrap shrink-0 transition-colors"
                         >
                           Draft Petition
                         </button>

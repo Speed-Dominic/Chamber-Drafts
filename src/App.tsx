@@ -29,6 +29,8 @@ import { TemplateLibraryView } from './components/TemplateLibraryView';
 import { DocumentCentreView } from './components/DocumentCentreView';
 import { KnowledgeBaseView } from './components/KnowledgeBaseView';
 import { VaultSecurityView } from './components/VaultSecurityView';
+import { AiServerStatus, CustomizeChamberModal } from './components/CustomizeChamberModal';
+import { buildAiRequestHeaders, setStoredGeminiApiKey } from './services/aiClient';
 
 const SECTION_TITLES: Record<NavSection, { title: string; subtitle: string }> = {
   dashboard: {
@@ -89,12 +91,58 @@ export default function App() {
   // Document preview modal routing
   const [previewDoc, setPreviewDoc] = useState<GeneratedDocument | null>(null);
 
+  // Customization & Server AI API modal + status
+  const [customizeTab, setCustomizeTab] = useState<'theme' | 'ai' | null>(null);
+  const [aiServerStatus, setAiServerStatus] = useState<AiServerStatus>({
+    checked: false,
+    reachable: false,
+    aiConfigured: false,
+  });
+
+  const refreshAiHealth = async (overrideApiKey?: string): Promise<AiServerStatus> => {
+    try {
+      const res = await fetch('/api/health', {
+        headers: buildAiRequestHeaders(undefined, overrideApiKey),
+      });
+      if (!res.ok) {
+        const next: AiServerStatus = {
+          checked: true,
+          reachable: false,
+          aiConfigured: false,
+          keySource: 'none',
+        };
+        setAiServerStatus(next);
+        return next;
+      }
+      const data = await res.json();
+      const next: AiServerStatus = {
+        checked: true,
+        reachable: true,
+        aiConfigured: Boolean(data.aiConfigured),
+        keySource: data.keySource,
+        mode: data.mode,
+      };
+      setAiServerStatus(next);
+      return next;
+    } catch {
+      const next: AiServerStatus = {
+        checked: true,
+        reachable: false,
+        aiConfigured: false,
+        keySource: 'none',
+      };
+      setAiServerStatus(next);
+      return next;
+    }
+  };
+
   useEffect(() => {
     loadOrSeedVault().then((loaded) => {
       setVault(loaded);
       if (loaded.settings.lockEnabled && loaded.settings.passcodeHash) {
         setIsLocked(true);
       }
+      void refreshAiHealth(loaded.settings.customGeminiApiKey);
     });
 
     const handleOnline = () => setIsOnline(true);
@@ -106,6 +154,18 @@ export default function App() {
       window.removeEventListener('offline', handleOffline);
     };
   }, []);
+
+  // Synchronize .dark class & localStorage whenever vault theme changes
+  useEffect(() => {
+    if (!vault) return;
+    const isAmoled = vault.settings.theme === 'amoled';
+    document.documentElement.classList.toggle('dark', isAmoled);
+    try {
+      localStorage.setItem('chamber-draft-theme', isAmoled ? 'amoled' : 'light');
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [vault?.settings.theme]);
 
   const handleLogAudit = async (
     action: string,
@@ -198,11 +258,16 @@ export default function App() {
   };
 
   const handleUpdateSettings = async (next: SecuritySettings) => {
+    setStoredGeminiApiKey(next.customGeminiApiKey);
     await putItemInStore('settings', { id: 'chamber-settings', ...next });
     setVault((prev) => (prev ? { ...prev, settings: next } : prev));
+    if (next.customGeminiApiKey !== vault?.settings.customGeminiApiKey) {
+      void refreshAiHealth(next.customGeminiApiKey);
+    }
   };
 
   const handleRestoreVault = async (restored: VaultState) => {
+    setStoredGeminiApiKey(restored.settings.customGeminiApiKey);
     await Promise.all([
       replaceStoreItems('cases', restored.cases),
       replaceStoreItems('drafts', restored.drafts),
@@ -214,6 +279,7 @@ export default function App() {
       putItemInStore('settings', { id: 'chamber-settings', ...restored.settings }),
     ]);
     setVault(restored);
+    void refreshAiHealth(restored.settings.customGeminiApiKey);
     await handleLogAudit('Restored Encrypted Chamber Backup', 'Security', 'Local IndexedDB vault restored');
   };
 
@@ -261,7 +327,7 @@ export default function App() {
 
   if (!vault) {
     return (
-      <div className="min-h-screen bg-[#0A1628] text-white flex items-center justify-center p-6">
+      <div className="min-h-screen bg-[#0A1628] dark:bg-black text-white flex items-center justify-center p-6">
         <div className="text-center space-y-2">
           <Scale className="w-8 h-8 text-[#D4AE5D] mx-auto" />
           <div className="font-serif-legal text-2xl font-bold tracking-wide">CHAMBER DRAFT</div>
@@ -273,21 +339,25 @@ export default function App() {
 
   if (isLocked) {
     return (
-      <div className="min-h-screen bg-[#0A1628] flex items-center justify-center p-6">
-        <div className="bg-white border border-slate-200 rounded-lg max-w-md w-full p-8 space-y-5">
+      <div className="min-h-screen bg-[#0A1628] dark:bg-black flex items-center justify-center p-6">
+        <div className="bg-white dark:bg-[#07090D] border border-slate-200 dark:border-[#1E2533] rounded-xl max-w-md w-full p-8 space-y-5">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-md bg-[#0A1628] flex items-center justify-center">
+            <div className="w-10 h-10 rounded-lg bg-[#0A1628] dark:bg-[#0D1119] border border-transparent dark:border-[#C59B43]/35 flex items-center justify-center">
               <Lock className="w-5 h-5 text-[#D4AE5D]" />
             </div>
             <div>
-              <h1 className="font-serif-legal text-xl font-bold text-[#0A1628]">CHAMBER DRAFT</h1>
-              <p className="text-xs text-slate-500">Private Advocate Chamber Vault Locked</p>
+              <h1 className="font-serif-legal text-xl font-bold text-[#0A1628] dark:text-slate-100">
+                CHAMBER DRAFT
+              </h1>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Private Advocate Chamber Vault Locked
+              </p>
             </div>
           </div>
 
           <form onSubmit={handleUnlock} className="space-y-4">
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                 Chamber Passcode
               </label>
               <input
@@ -297,13 +367,13 @@ export default function App() {
                 value={unlockInput}
                 onChange={(e) => setUnlockInput(e.target.value)}
                 placeholder="Enter passcode to unlock local records"
-                className="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-md focus:outline-none focus:border-[#0A1628]"
+                className="w-full px-3 py-2.5 text-sm bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-[#232B3A] rounded-lg focus:outline-none focus:border-[#0A1628] dark:focus:border-[#C59B43]"
               />
             </div>
-            {unlockError && <p className="text-xs text-red-700">{unlockError}</p>}
+            {unlockError && <p className="text-xs text-red-700 dark:text-red-400">{unlockError}</p>}
             <button
               type="submit"
-              className="w-full py-2.5 px-4 bg-[#0A1628] hover:bg-[#132644] text-white text-sm font-medium rounded-md"
+              className="w-full py-2.5 px-4 bg-[#0A1628] dark:bg-[#C59B43] hover:bg-[#132644] dark:hover:bg-[#D4AE5D] text-white dark:text-black text-sm font-medium rounded-lg transition-colors"
             >
               Unlock Chamber
             </button>
@@ -314,15 +384,29 @@ export default function App() {
   }
 
   const headerMeta = SECTION_TITLES[activeSection];
+  const isCompact = Boolean(vault.settings.uiCompactDensity);
+
+  const handleToggleTheme = async () => {
+    const nextTheme = vault.settings.theme === 'amoled' ? 'light' : 'amoled';
+    await handleUpdateSettings({ ...vault.settings, theme: nextTheme });
+    await handleLogAudit(
+      'Switched Chamber Theme',
+      'Security',
+      nextTheme === 'amoled' ? 'AMOLED Black Dark Mode' : 'Parchment Light Mode'
+    );
+  };
 
   return (
-    <div className="min-h-screen flex flex-col lg:flex-row bg-[#F6F7F9]">
+    <div className="min-h-screen flex flex-col lg:flex-row bg-[#F6F7F9] dark:bg-black text-[#0F172A] dark:text-slate-100 transition-colors">
       <Sidebar
         activeSection={activeSection}
         onSelectSection={setActiveSection}
         isOnline={isOnline}
+        aiConfigured={aiServerStatus.aiConfigured}
         settings={vault.settings}
         onLockChamber={() => setIsLocked(true)}
+        onToggleTheme={handleToggleTheme}
+        onOpenCustomize={(tab) => setCustomizeTab(tab)}
         counts={{
           cases: vault.cases.length,
           drafts: vault.drafts.length,
@@ -333,16 +417,24 @@ export default function App() {
 
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Workspace Header */}
-        <header className="bg-white border-b border-slate-200 px-6 lg:px-8 py-4 flex items-center justify-between gap-6">
+        <header
+          className={`bg-white dark:bg-[#06080C] border-b border-slate-200 dark:border-[#1A202C] flex items-center justify-between gap-6 transition-colors ${
+            isCompact ? 'px-5 lg:px-6 py-3' : 'px-6 lg:px-8 py-4'
+          }`}
+        >
           <div className="min-w-0">
-            <h2 className="text-lg font-semibold text-[#0A1628] truncate">{headerMeta.title}</h2>
-            <p className="text-xs text-slate-500 truncate">{headerMeta.subtitle}</p>
+            <h2 className="text-lg font-semibold text-[#0A1628] dark:text-slate-100 truncate">
+              {headerMeta.title}
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+              {headerMeta.subtitle}
+            </p>
           </div>
           <div className="shrink-0">
             <button
               type="button"
               onClick={() => handleStartProceedingDraft('proc-regular-bail')}
-              className="px-4 py-2 text-xs font-medium bg-[#0A1628] hover:bg-[#132644] text-white rounded-md transition-colors whitespace-nowrap shrink-0"
+              className="px-4 py-2 text-xs font-medium bg-[#0A1628] dark:bg-[#C59B43] hover:bg-[#132644] dark:hover:bg-[#D4AE5D] text-white dark:text-black rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
               New Draft in Studio
             </button>
@@ -350,7 +442,11 @@ export default function App() {
         </header>
 
         {/* Main Content Viewport */}
-        <main className="flex-1 px-6 lg:px-8 py-6 max-w-[1440px] w-full mx-auto">
+        <main
+          className={`flex-1 max-w-[1440px] w-full mx-auto ${
+            isCompact ? 'px-5 lg:px-6 py-4' : 'px-6 lg:px-8 py-6'
+          }`}
+        >
           {activeSection === 'dashboard' && (
             <DashboardView
               cases={vault.cases}
@@ -437,6 +533,9 @@ export default function App() {
               vaultState={vault}
               settings={vault.settings}
               auditLog={vault.auditLog}
+              aiServerStatus={aiServerStatus}
+              onRefreshAiStatus={refreshAiHealth}
+              onOpenCustomize={(tab) => setCustomizeTab(tab)}
               onUpdateSettings={handleUpdateSettings}
               onRestoreVault={handleRestoreVault}
               onLockNow={() => setIsLocked(true)}
@@ -445,6 +544,18 @@ export default function App() {
           )}
         </main>
       </div>
+
+      {customizeTab && (
+        <CustomizeChamberModal
+          initialTab={customizeTab}
+          settings={vault.settings}
+          aiServerStatus={aiServerStatus}
+          onRefreshAiStatus={refreshAiHealth}
+          onUpdateSettings={handleUpdateSettings}
+          onLogAudit={handleLogAudit}
+          onClose={() => setCustomizeTab(null)}
+        />
+      )}
     </div>
   );
 }
