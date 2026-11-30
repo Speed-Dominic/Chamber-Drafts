@@ -104,12 +104,6 @@ jobs:
 
       - name: Bundle server.ts into a single file
         run: |
-          # Bind the server to localhost only (this patch exists only on the CI copy)
-          sed -i "s/app.listen(PORT, '0.0.0.0'/app.listen(PORT, '127.0.0.1'/" server.ts
-          if ! grep -q "'127.0.0.1'" server.ts; then
-            echo "::warning::Could not restrict server to 127.0.0.1; it will listen on all interfaces."
-          fi
-
           # The Vite dev server is never used in the packaged app, so stub it out
           mkdir -p .ci desktop
           cat > .ci/vite-stub.mjs <<'EOF'
@@ -120,9 +114,10 @@ jobs:
           EOF
 
           npx --no-install esbuild server.ts \
-            --bundle --platform=node --format=esm --target=node20 \
+            --bundle --platform=node --format=esm --target=node22 \
             --outfile=desktop/server.mjs \
             --alias:vite=./.ci/vite-stub.mjs \
+            --external:node:sqlite --external:@node-rs/argon2 \
             --external:bufferutil --external:utf-8-validate --external:encoding \
             --banner:js="import { createRequire as __chamberCreateRequire } from 'module'; const require = __chamberCreateRequire(import.meta.url);" \
             --log-level=warning
@@ -140,6 +135,8 @@ jobs:
           if [ -f build/icon.ico ]; then cp build/icon.ico desktop/build/icon.ico; fi
           if [ -f icon.ico ]; then cp icon.ico desktop/build/icon.ico; fi
 
+          cp electron/main.cjs desktop/main.cjs
+
           cat > desktop/package.json <<'EOF'
           {
             "name": "chamber-draft",
@@ -149,6 +146,9 @@ jobs:
             "author": "CHAMBER DRAFT",
             "main": "main.cjs",
             "private": true,
+            "dependencies": {
+              "@node-rs/argon2": "^2.0.2"
+            },
             "devDependencies": {
               "electron": "^38.0.0",
               "electron-builder": "^26.0.12"
@@ -158,7 +158,7 @@ jobs:
               "productName": "CHAMBER DRAFT",
               "asar": false,
               "directories": { "output": "release", "buildResources": "build" },
-              "files": ["main.cjs", "server.mjs", "dist/**/*", "package.json"],
+              "files": ["main.cjs", "server.mjs", "dist/**/*", "package.json", "node_modules/**/*", "build/**/*"],
               "win": {
                 "target": [
                   { "target": "nsis", "arch": ["x64"] },
@@ -183,242 +183,11 @@ jobs:
           EOF
           sed -i "s/__APP_VERSION__/${APP_VERSION}/" desktop/package.json
 
-          cat > desktop/main.cjs <<'EOF'
-          'use strict';
-          const { app, BrowserWindow, Menu, dialog, shell } = require('electron');
-          const path = require('path');
-          const fs = require('fs');
-          const net = require('net');
-          const http = require('http');
-          const { spawn } = require('child_process');
-          const { pathToFileURL } = require('url');
-
-          const APP_NAME = 'CHAMBER DRAFT';
-          // Fixed port keeps the web origin stable, so browser-side storage persists between launches.
-          const PREFERRED_PORTS = [47831, 47832, 47833, 47834, 47835];
-          const ENV_TEMPLATE =
-            '# CHAMBER DRAFT settings\n' +
-            '# Paste your Gemini API key after the = sign, save, then restart the app.\n' +
-            'GEMINI_API_KEY=\n';
-
-          process.env.NODE_ENV = 'production';
-          app.setAppUserModelId('com.chamberdraft.app');
-
-          let mainWindow = null;
-          let origin = '';
-          let userDataDir = '';
-          let envPath = '';
-          let logFile = null;
-
-          function log(...args) {
-            const line = '[' + new Date().toISOString() + '] ' +
-              args.map((a) => (a instanceof Error ? a.stack : String(a))).join(' ');
-            try { if (logFile) fs.appendFileSync(logFile, line + '\n'); } catch (_) {}
-            console.log(line);
-          }
-
-          function portIsFree(port) {
-            return new Promise((resolve) => {
-              const srv = net.createServer();
-              srv.once('error', () => resolve(false));
-              srv.once('listening', () => srv.close(() => resolve(true)));
-              srv.listen(port);
-            });
-          }
-
-          async function pickPort() {
-            for (const p of PREFERRED_PORTS) {
-              if (await portIsFree(p)) return p;
-            }
-            return new Promise((resolve, reject) => {
-              const srv = net.createServer();
-              srv.once('error', reject);
-              srv.listen(0, () => {
-                const { port } = srv.address();
-                srv.close(() => resolve(port));
-              });
-            });
-          }
-
-          function waitForServer(port, timeoutMs) {
-            const start = Date.now();
-            return new Promise((resolve, reject) => {
-              const attempt = () => {
-                let settled = false;
-                const next = (ok) => {
-                  if (settled) return;
-                  settled = true;
-                  if (ok) return resolve();
-                  if (Date.now() - start > timeoutMs) {
-                    return reject(new Error('The local server did not start in time.'));
-                  }
-                  setTimeout(attempt, 300);
-                };
-                const req = http.get(
-                  { host: '127.0.0.1', port, path: '/api/health', timeout: 2000 },
-                  (res) => { res.resume(); next(res.statusCode === 200); }
-                );
-                req.on('error', () => next(false));
-                req.on('timeout', () => { req.destroy(); next(false); });
-              };
-              attempt();
-            });
-          }
-
-          function openExternalSafe(url) {
-            if (/^https?:\/\//i.test(url)) shell.openExternal(url);
-          }
-
-          function openEnvInNotepad() {
-            try {
-              spawn('notepad.exe', [envPath], { detached: true, stdio: 'ignore' }).unref();
-            } catch (_) {
-              shell.showItemInFolder(envPath);
-            }
-          }
-
-          function buildMenu() {
-            const template = [
-              {
-                label: 'File',
-                submenu: [
-                  { label: 'Edit Gemini API key (.env)', click: openEnvInNotepad },
-                  { label: 'Open settings folder', click: () => shell.openPath(userDataDir) },
-                  { label: 'Restart app', click: () => { app.relaunch(); app.exit(0); } },
-                  { type: 'separator' },
-                  { role: 'quit' },
-                ],
-              },
-              { label: 'Edit', submenu: [
-                { role: 'undo' }, { role: 'redo' }, { type: 'separator' },
-                { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' },
-              ] },
-              { label: 'View', submenu: [
-                { role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' }, { type: 'separator' },
-                { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' },
-                { role: 'togglefullscreen' },
-              ] },
-            ];
-            Menu.setApplicationMenu(Menu.buildFromTemplate(template));
-          }
-
-          function createWindow() {
-            mainWindow = new BrowserWindow({
-              width: 1366,
-              height: 860,
-              minWidth: 900,
-              minHeight: 600,
-              show: false,
-              title: APP_NAME,
-              backgroundColor: '#F6F7F9',
-              autoHideMenuBar: true,
-              webPreferences: {
-                contextIsolation: true,
-                nodeIntegration: false,
-                sandbox: true,
-              },
-            });
-
-            mainWindow.once('ready-to-show', () => mainWindow.show());
-            setTimeout(() => { if (mainWindow && !mainWindow.isVisible()) mainWindow.show(); }, 5000);
-
-            mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-              if (url.startsWith(origin)) return { action: 'allow' };
-              openExternalSafe(url);
-              return { action: 'deny' };
-            });
-            mainWindow.webContents.on('will-navigate', (event, url) => {
-              if (!url.startsWith(origin)) {
-                event.preventDefault();
-                openExternalSafe(url);
-              }
-            });
-            mainWindow.on('closed', () => { mainWindow = null; });
-            mainWindow.loadURL(origin);
-          }
-
-          function fatal(err) {
-            log('FATAL', err);
-            try {
-              dialog.showErrorBox(
-                APP_NAME + ' failed to start',
-                String((err && err.message) || err) + '\n\nLog file:\n' + (logFile || '(not available)')
-              );
-            } catch (_) {}
-            app.exit(1);
-          }
-
-          async function boot() {
-            userDataDir = app.getPath('userData');
-            fs.mkdirSync(userDataDir, { recursive: true });
-            logFile = path.join(userDataDir, 'chamber-draft.log');
-            envPath = path.join(userDataDir, '.env');
-            if (!fs.existsSync(envPath)) fs.writeFileSync(envPath, ENV_TEMPLATE, 'utf8');
-
-            // The server calls dotenv.config(), which reads .env from the working directory.
-            process.chdir(userDataDir);
-
-            const port = await pickPort();
-            process.env.PORT = String(port);
-            origin = 'http://127.0.0.1:' + port;
-            log('Starting server on', origin);
-
-            buildMenu();
-            await import(pathToFileURL(path.join(__dirname, 'server.mjs')).href);
-            await waitForServer(port, 30000);
-            log('Server is ready');
-            createWindow();
-          }
-
-          process.on('uncaughtException', (err) => log('uncaughtException', err));
-          process.on('unhandledRejection', (err) => log('unhandledRejection', err));
-
-          if (!app.requestSingleInstanceLock()) {
-            app.quit();
-          } else {
-            app.on('second-instance', () => {
-              if (mainWindow) {
-                if (mainWindow.isMinimized()) mainWindow.restore();
-                mainWindow.focus();
-              }
-            });
-            app.on('window-all-closed', () => app.quit());
-            app.whenReady().then(boot).catch(fatal);
-          }
-          EOF
-
           echo "--- staged files ---"
           ls -la desktop
-          cat desktop/package.json | head -n 8
+          cat desktop/package.json | head -n 12
 
-      - name: Smoke-test bundled server
-        continue-on-error: true
-        run: |
-          cd desktop
-          export PORT=39555
-          export NODE_ENV=production
-          node server.mjs > ../smoke.log 2>&1 &
-          SERVER_PID=$!
-          ok=0
-          for i in $(seq 1 30); do
-            if curl -fsS "http://127.0.0.1:${PORT}/api/health"; then ok=1; break; fi
-            sleep 1
-          done
-          if [ "$ok" -eq 1 ]; then
-            echo
-            if curl -fsS "http://127.0.0.1:${PORT}/" | grep -q 'id="root"'; then
-              echo "Smoke test passed: API and frontend are served."
-            else
-              echo "::warning::Server is up but did not return the frontend HTML."
-            fi
-          else
-            echo "::warning::Bundled server did not respond to /api/health. See log below."
-          fi
-          kill "$SERVER_PID" 2>/dev/null || true
-          echo "----- server log -----"
-          cat ../smoke.log || true
-
-      - name: Install Electron and electron-builder
+      - name: Install Electron, Argon2id runtime, and electron-builder
         working-directory: desktop
         run: |
           for attempt in 1 2 3; do
@@ -430,6 +199,40 @@ jobs:
           done
           echo "::error::Could not install Electron / electron-builder"
           exit 1
+
+      - name: Smoke-test bundled server
+        run: |
+          cd desktop
+          export PORT=39555
+          export CHAMBER_BIND_HOST=127.0.0.1
+          export CHAMBER_LAN_PORT=39556
+          export CHAMBER_DATA_DIR="$(pwd)/../.ci-smoke-data"
+          export NODE_ENV=production
+          node server.mjs > ../smoke.log 2>&1 &
+          SERVER_PID=$!
+          ok=0
+          for i in $(seq 1 30); do
+            if curl -fsS "http://127.0.0.1:${PORT}/api/health"; then ok=1; break; fi
+            sleep 1
+          done
+          if [ "$ok" -eq 1 ]; then
+            echo
+            if curl -fsS "http://127.0.0.1:${PORT}/" | grep -q 'id="root"'; then
+              echo "Smoke test passed: API, SQLite, Argon2id, and frontend are served."
+            else
+              echo "::error::Server is up but did not return the frontend HTML."
+              kill "$SERVER_PID" 2>/dev/null || true
+              exit 1
+            fi
+          else
+            echo "::error::Bundled server did not respond to /api/health."
+            cat ../smoke.log || true
+            kill "$SERVER_PID" 2>/dev/null || true
+            exit 1
+          fi
+          kill "$SERVER_PID" 2>/dev/null || true
+          echo "----- server log -----"
+          cat ../smoke.log || true
 
       - name: Build Windows installer and portable EXE
         working-directory: desktop

@@ -5,6 +5,7 @@ import { MADHYA_PRADESH_COURTS } from '../data/seedData';
 
 interface ProceedingLibraryViewProps {
   proceedings: ProceedingCategory[];
+  readOnly?: boolean;
   onSaveProceedings: (updated: ProceedingCategory[]) => Promise<void>;
   onStartProceedingDraft: (proceedingTypeId: string) => void;
   onLogAudit: (
@@ -24,6 +25,7 @@ const REGIME_OPTIONS: StatutoryRegime[] = [
 
 export const ProceedingLibraryView: React.FC<ProceedingLibraryViewProps> = ({
   proceedings,
+  readOnly = false,
   onSaveProceedings,
   onStartProceedingDraft,
   onLogAudit,
@@ -117,6 +119,7 @@ export const ProceedingLibraryView: React.FC<ProceedingLibraryViewProps> = ({
             placeholder="Filter proceedings..."
             className="px-3 py-2 text-sm border border-slate-300 dark:border-[#232B3A] rounded-lg w-56 bg-white dark:bg-[#0D1119] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-[#0A1628] dark:focus:border-[#C59B43]"
           />
+          {!readOnly && (
           <button
             type="button"
             onClick={() => setShowAddCategory((v) => !v)}
@@ -125,6 +128,7 @@ export const ProceedingLibraryView: React.FC<ProceedingLibraryViewProps> = ({
             <FolderPlus className="w-3.5 h-3.5" />
             Add Proceeding Category
           </button>
+          )}
         </div>
       </div>
 
@@ -224,6 +228,7 @@ export const ProceedingLibraryView: React.FC<ProceedingLibraryViewProps> = ({
                   </div>
                 </button>
 
+                {!readOnly && (
                 <button
                   type="button"
                   onClick={() => {
@@ -235,6 +240,7 @@ export const ProceedingLibraryView: React.FC<ProceedingLibraryViewProps> = ({
                   <Plus className="w-3.5 h-3.5" />
                   Add Proceeding Type
                 </button>
+                )}
               </div>
 
               {isExpanded && (

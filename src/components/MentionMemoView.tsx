@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import {
   CaseMatter,
+  ChamberUser,
   GeneratedDocument,
   MentionMemoFieldKey,
   MentionMemoFormat,
@@ -63,6 +64,7 @@ interface MentionMemoViewProps {
   mentionMemos: MentionMemoRecord[];
   isOnline: boolean;
   aiConfigured: boolean;
+  currentUser?: ChamberUser | null;
   onSaveMentionMemoFormat: (format: MentionMemoFormat | null) => Promise<void>;
   onSaveMentionMemoRecord: (record: MentionMemoRecord) => Promise<void>;
   onDeleteMentionMemoRecord: (id: string) => Promise<void>;
@@ -105,12 +107,14 @@ export const MentionMemoView: React.FC<MentionMemoViewProps> = ({
   mentionMemos,
   isOnline,
   aiConfigured,
+  currentUser,
   onSaveMentionMemoFormat,
   onSaveMentionMemoRecord,
   onDeleteMentionMemoRecord,
   onSaveDocument,
   onLogAudit,
 }) => {
+  const isNonAdminRemote = Boolean(currentUser && currentUser.role !== 'admin');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const allProceedingNames = useMemo(
     () => Array.from(new Set(proceedings.flatMap((c) => c.items.map((i) => i.name)))),
@@ -527,7 +531,11 @@ export const MentionMemoView: React.FC<MentionMemoViewProps> = ({
       }
 
       const now = new Date().toISOString();
-      const recordId = selectedRecordId || `mm-${Date.now()}`;
+      const loadedRec = selectedRecordId ? mentionMemos.find((m) => m.id === selectedRecordId) : undefined;
+      const isProtectedTarget = Boolean(
+        loadedRec && isNonAdminRemote && (loadedRec.canEdit === false || loadedRec.isProtectedExisting)
+      );
+      const recordId = !isProtectedTarget && selectedRecordId ? selectedRecordId : `mm-${Date.now()}`;
       const record: MentionMemoRecord = {
         id: recordId,
         matterId: values.matterId,
@@ -728,23 +736,25 @@ export const MentionMemoView: React.FC<MentionMemoViewProps> = ({
           </div>
 
           <div className="flex items-center gap-2 flex-wrap shrink-0">
-            <button
-              type="button"
-              disabled={isUploadingFormat}
-              onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg bg-[#0A1628] dark:bg-[#C59B43] hover:bg-[#132644] dark:hover:bg-[#D4AE5D] text-white dark:text-black transition-colors disabled:opacity-60"
-            >
-              <Upload className="w-3.5 h-3.5" />
-              <span>
-                {isUploadingFormat
-                  ? 'Inspecting Format...'
-                  : mentionMemoFormat
-                    ? 'Replace Format (.docx / .odt)'
-                    : 'Upload Constant Format (.docx / .odt)'}
-              </span>
-            </button>
+            {!isNonAdminRemote && (
+              <button
+                type="button"
+                disabled={isUploadingFormat}
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg bg-[#0A1628] dark:bg-[#C59B43] hover:bg-[#132644] dark:hover:bg-[#D4AE5D] text-white dark:text-black transition-colors disabled:opacity-60"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>
+                  {isUploadingFormat
+                    ? 'Inspecting Format...'
+                    : mentionMemoFormat
+                      ? 'Replace Format (.docx / .odt)'
+                      : 'Upload Constant Format (.docx / .odt)'}
+                </span>
+              </button>
+            )}
 
-            {mentionMemoFormat && (
+            {!isNonAdminRemote && mentionMemoFormat && (
               <button
                 type="button"
                 onClick={() => setShowSlotMapper((s) => !s)}
@@ -764,7 +774,7 @@ export const MentionMemoView: React.FC<MentionMemoViewProps> = ({
               <span>Starter .DOCX</span>
             </button>
 
-            {mentionMemoFormat && (
+            {!isNonAdminRemote && mentionMemoFormat && (
               <button
                 type="button"
                 onClick={handleRemoveConstantFormat}
@@ -1644,14 +1654,16 @@ export const MentionMemoView: React.FC<MentionMemoViewProps> = ({
                       Download .{rec.outputArchiveFormat.toUpperCase()}
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => void onDeleteMentionMemoRecord(rec.id)}
-                    className="p-1.5 text-slate-400 hover:text-red-600 dark:hover:text-red-400"
-                    title="Delete saved record"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  {(!isNonAdminRemote || rec.canDelete) && (
+                    <button
+                      type="button"
+                      onClick={() => void onDeleteMentionMemoRecord(rec.id)}
+                      className="p-1.5 text-slate-400 hover:text-red-600 dark:hover:text-red-400"
+                      title="Delete saved record"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
             ))}

@@ -240,6 +240,7 @@ export async function inspectMentionMemoArchiveOnServer(
 }> {
   const resp = await fetch('/api/mention-memo/inspect', {
     method: 'POST',
+    credentials: 'include',
     headers: buildAiRequestHeaders(),
     body: JSON.stringify({ archiveBase64, fileName, useAI }),
   });
@@ -255,6 +256,7 @@ export async function polishMentionMemoUrgencyOnServer(
 ): Promise<string> {
   const resp = await fetch('/api/mention-memo/polish-urgency', {
     method: 'POST',
+    credentials: 'include',
     headers: buildAiRequestHeaders(),
     body: JSON.stringify({
       court: values.court,
@@ -624,7 +626,8 @@ export async function exportMentionMemoFromUploadedFormat(
 
   const resp = await fetch('/api/template/clone-export', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    headers: buildAiRequestHeaders(),
     body: JSON.stringify({
       archiveBase64: format.archiveBase64,
       fileName: format.fileName,

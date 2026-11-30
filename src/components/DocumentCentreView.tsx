@@ -1,15 +1,17 @@
 import React, { useMemo, useState } from 'react';
 import {
   CheckCircle2,
+  CopyPlus,
   Download,
   Eye,
   FileText,
   Folder,
+  Lock,
   Printer,
   ScrollText,
   X,
 } from 'lucide-react';
-import { CaseMatter, GeneratedDocument, LegalDraft, MasterTemplate } from '../types/legal';
+import { CaseMatter, ChamberUser, GeneratedDocument, LegalDraft, MasterTemplate } from '../types/legal';
 import {
   arrayBufferToBase64,
   base64ToUint8Array,
@@ -24,8 +26,12 @@ interface DocumentCentreViewProps {
   templates?: MasterTemplate[];
   documents: GeneratedDocument[];
   previewDoc: GeneratedDocument | null;
+  currentUser?: ChamberUser | null;
   onSetPreviewDoc: (doc: GeneratedDocument | null) => void;
   onOpenCaseInStudio: (matterId: string, draftId?: string) => void;
+  onCopyDraft?: (draftId: string) => Promise<void>;
+  onCopyDocumentAsDraft?: (docId: string) => Promise<void>;
+  onRecordDocumentAccess?: (docId: string, mode: 'view' | 'download') => Promise<void>;
   onSaveDocument: (doc: GeneratedDocument) => Promise<void>;
   onSaveDraft: (draft: LegalDraft) => Promise<void>;
   onLogAudit: (
@@ -42,13 +48,19 @@ export const DocumentCentreView: React.FC<DocumentCentreViewProps> = ({
   templates = [],
   documents,
   previewDoc,
+  currentUser,
   onSetPreviewDoc,
   onOpenCaseInStudio,
+  onCopyDraft,
+  onCopyDocumentAsDraft,
+  onRecordDocumentAccess,
   onSaveDocument,
   onSaveDraft,
   onLogAudit,
   advocateName,
 }) => {
+  const isRemoteNonAdmin = Boolean(currentUser && currentUser.role !== 'admin');
+  const [copyingId, setCopyingId] = useState<string | null>(null);
   const [selectedFolder, setSelectedFolder] = useState<string>('ALL');
   const [formatFilter, setFormatFilter] = useState<'ALL' | 'DOCX' | 'ODT' | 'PDF'>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
@@ -95,12 +107,12 @@ export const DocumentCentreView: React.FC<DocumentCentreViewProps> = ({
           ? 'application/vnd.oasis.opendocument.text'
           : 'application/pdf';
     triggerDownloadBytes(bytes, doc.fileName, mime);
-    const updated: GeneratedDocument = {
-      ...doc,
-      lastAccessedAt: new Date().toISOString(),
-    };
-    await onSaveDocument(updated);
-    await onLogAudit('Downloaded Document', 'Document', `${doc.fileName} (${doc.format})`);
+    if (onRecordDocumentAccess) {
+      await onRecordDocumentAccess(doc.id, 'download');
+    } else {
+      await onSaveDocument({ ...doc, lastAccessedAt: new Date().toISOString() });
+      await onLogAudit('Downloaded Document', 'Document', `${doc.fileName} (${doc.format})`);
+    }
   };
 
   const handlePreview = async (doc: GeneratedDocument) => {
@@ -108,8 +120,32 @@ export const DocumentCentreView: React.FC<DocumentCentreViewProps> = ({
       ...doc,
       lastAccessedAt: new Date().toISOString(),
     };
-    await onSaveDocument(updated);
+    if (onRecordDocumentAccess) {
+      await onRecordDocumentAccess(doc.id, 'view');
+    } else {
+      await onSaveDocument(updated);
+    }
     onSetPreviewDoc(updated);
+  };
+
+  const handleCopyDocAsNewDraft = async (doc: GeneratedDocument) => {
+    if (!onCopyDocumentAsDraft) return;
+    setCopyingId(doc.id);
+    try {
+      await onCopyDocumentAsDraft(doc.id);
+    } finally {
+      setCopyingId(null);
+    }
+  };
+
+  const handleCopyExistingDraft = async (draft: LegalDraft) => {
+    if (!onCopyDraft) return;
+    setCopyingId(draft.id);
+    try {
+      await onCopyDraft(draft.id);
+    } finally {
+      setCopyingId(null);
+    }
   };
 
   const handleQuickExportFromDraft = async (draft: LegalDraft, format: 'DOCX' | 'PDF') => {
@@ -314,17 +350,25 @@ export const DocumentCentreView: React.FC<DocumentCentreViewProps> = ({
               </div>
             ) : (
               <div className="divide-y divide-slate-100 dark:divide-[#161B26]">
-                {filteredDocs.map((doc) => (
+                {filteredDocs.map((doc) => {
+                  const isProtected = Boolean(doc.isProtectedExisting || doc.canEdit === false);
+                  return (
                   <div
                     key={doc.id}
-                    className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/60 dark:hover:bg-[#0D1119] transition-colors"
+                    className="px-5 py-3.5 flex flex-col gap-2.5 hover:bg-slate-50/60 dark:hover:bg-[#0D1119] transition-colors"
                   >
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <FileText className="w-4 h-4 text-[#0A1628] dark:text-[#C59B43] shrink-0" />
-                        <span className="text-sm font-semibold text-[#0A1628] dark:text-slate-100 truncate">
+                        <span className="text-sm font-semibold text-[#0A1628] dark:text-slate-100 break-words">
                           {doc.fileName}
                         </span>
+                        {isRemoteNonAdmin && isProtected && (
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 inline-flex items-center gap-1 shrink-0">
+                            <Lock className="w-2.5 h-2.5" />
+                            Existing · Read-Only
+                          </span>
+                        )}
                       </div>
                       <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 pl-6">
                         <span>{doc.format}</span>
@@ -343,11 +387,22 @@ export const DocumentCentreView: React.FC<DocumentCentreViewProps> = ({
                           {doc.approvalStatus}
                         </span>
                         <span aria-hidden="true"> · </span>
-                        <span className="font-mono-tabular">{doc.folderPath}</span>
+                        <span className="font-mono-tabular break-all">{doc.folderPath}</span>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0 pl-6 sm:pl-0">
+                    <div className="flex flex-wrap items-center gap-2 pl-6">
+                      {onCopyDocumentAsDraft && (
+                        <button
+                          type="button"
+                          disabled={copyingId === doc.id}
+                          onClick={() => void handleCopyDocAsNewDraft(doc)}
+                          className="px-2.5 py-1.5 text-xs font-semibold border border-[#B4882E]/60 dark:border-[#C59B43]/60 text-[#8A6114] dark:text-[#E6C885] bg-amber-50/70 dark:bg-[#C59B43]/10 rounded-lg hover:bg-amber-100/70 dark:hover:bg-[#C59B43]/20 flex items-center gap-1 transition-colors"
+                        >
+                          <CopyPlus className="w-3.5 h-3.5" />
+                          Create New Draft from Existing Document
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => handlePreview(doc)}
@@ -366,7 +421,8 @@ export const DocumentCentreView: React.FC<DocumentCentreViewProps> = ({
                       </button>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </section>
@@ -390,14 +446,28 @@ export const DocumentCentreView: React.FC<DocumentCentreViewProps> = ({
               </div>
             ) : (
             <div className="divide-y divide-slate-100 dark:divide-[#161B26]">
-              {drafts.map((draft) => (
+              {drafts.map((draft) => {
+                const canEditThisDraft = draft.canEdit !== false && !(isRemoteNonAdmin && draft.isProtectedExisting);
+                return (
                 <div
                   key={draft.id}
-                  className="px-5 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3 hover:bg-slate-50/60 dark:hover:bg-[#0D1119] transition-colors"
+                  className="px-5 py-3.5 flex flex-col gap-2.5 hover:bg-slate-50/60 dark:hover:bg-[#0D1119] transition-colors"
                 >
                   <div className="min-w-0">
-                    <div className="text-sm font-semibold text-[#0A1628] dark:text-slate-100 truncate">
-                      {draft.matterTitle}
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-sm font-semibold text-[#0A1628] dark:text-slate-100 break-words">
+                        {draft.matterTitle}
+                      </span>
+                      {!canEditThisDraft ? (
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 inline-flex items-center gap-1 shrink-0">
+                          <Lock className="w-2.5 h-2.5" />
+                          Existing · Read-Only
+                        </span>
+                      ) : draft.origin === 'copied' ? (
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-100 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 shrink-0">
+                          Editable Copy
+                        </span>
+                      ) : null}
                     </div>
                     <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                       {draft.proceedingName} · v<span className="font-mono-tabular">{draft.version}</span> ·{' '}
@@ -412,8 +482,19 @@ export const DocumentCentreView: React.FC<DocumentCentreViewProps> = ({
                       </span>
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {draft.approvalStatus !== 'Advocate Approved' && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {onCopyDraft && (
+                      <button
+                        type="button"
+                        disabled={copyingId === draft.id}
+                        onClick={() => void handleCopyExistingDraft(draft)}
+                        className="px-2.5 py-1.5 text-xs font-semibold border border-[#B4882E]/60 dark:border-[#C59B43]/60 text-[#8A6114] dark:text-[#E6C885] bg-amber-50/70 dark:bg-[#C59B43]/10 rounded-lg hover:bg-amber-100/70 dark:hover:bg-[#C59B43]/20 flex items-center gap-1"
+                      >
+                        <CopyPlus className="w-3.5 h-3.5" />
+                        Create New Draft from Existing Document
+                      </button>
+                    )}
+                    {canEditThisDraft && draft.approvalStatus !== 'Advocate Approved' && (
                       <button
                         type="button"
                         onClick={() => handleApproveDraftFromCentre(draft)}
@@ -428,7 +509,7 @@ export const DocumentCentreView: React.FC<DocumentCentreViewProps> = ({
                       onClick={() => onOpenCaseInStudio(draft.matterId, draft.id)}
                       className="px-2.5 py-1.5 text-xs font-medium border border-slate-300 dark:border-[#232B3A] rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#131926]"
                     >
-                      Edit Draft
+                      {canEditThisDraft ? 'Edit Draft' : 'View Read-Only'}
                     </button>
                     <button
                       type="button"
@@ -450,7 +531,8 @@ export const DocumentCentreView: React.FC<DocumentCentreViewProps> = ({
                     </button>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
             )}
           </section>

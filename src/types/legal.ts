@@ -140,6 +140,12 @@ export interface CaseMatter {
   selectedTemplateId?: string;
   status: 'Active' | 'Pending Filing' | 'Disposed' | 'Archived';
   isSample?: boolean;
+  origin?: 'existing' | 'new_remote' | 'copied';
+  isProtectedExisting?: boolean;
+  ownerUserId?: string;
+  ownerUsername?: string;
+  canEdit?: boolean;
+  canDelete?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -275,6 +281,14 @@ export interface LegalDraft {
     | 'Cloud AI Assisted (Direct)'
     | 'Manual Edit';
   version: number;
+  origin?: 'existing' | 'new' | 'copied';
+  isProtectedExisting?: boolean;
+  ownerUserId?: string;
+  ownerUsername?: string;
+  copiedFromDraftId?: string;
+  storageFolder?: string;
+  canEdit?: boolean;
+  canDelete?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -632,6 +646,12 @@ export interface GeneratedDocument {
   binaryBase64: string;
   textPreview: string;
   htmlPreview?: string;
+  origin?: 'existing' | 'new' | 'copied';
+  isProtectedExisting?: boolean;
+  ownerUserId?: string;
+  ownerUsername?: string;
+  canEdit?: boolean;
+  canDelete?: boolean;
   createdAt: string;
   lastAccessedAt: string;
 }
@@ -658,12 +678,31 @@ export interface KnowledgeNote {
   updatedAt: string;
 }
 
+export type AuditLogCategory =
+  | 'Case'
+  | 'Draft'
+  | 'Document'
+  | 'Template'
+  | 'Cloud AI'
+  | 'Security'
+  | 'Auth'
+  | 'Device'
+  | 'Server'
+  | 'Permission';
+
 export interface AuditLogEntry {
   id: string;
   timestamp: string;
   action: string;
-  category: 'Case' | 'Draft' | 'Document' | 'Template' | 'Cloud AI' | 'Security';
+  category: AuditLogCategory;
   details: string;
+  actorUserId?: string;
+  actorUsername?: string;
+  deviceId?: string;
+  ipAddress?: string;
+  resourceType?: string;
+  resourceId?: string;
+  outcome?: 'success' | 'denied' | 'error';
 }
 
 export interface SecuritySettings {
@@ -678,6 +717,168 @@ export interface SecuritySettings {
   theme?: 'light' | 'amoled';
   uiCompactDensity?: boolean;
   customGeminiApiKey?: string;
+}
+
+export type UserRole = 'admin' | 'advocate' | 'clerk';
+
+export interface ChamberUser {
+  id: string;
+  username: string;
+  displayName: string;
+  role: UserRole;
+  totpEnabled: boolean;
+  isActive: boolean;
+  failedAttempts?: number;
+  lockedUntil?: string | null;
+  lastLoginAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type DeviceApprovalStatus = 'pending' | 'approved' | 'rejected' | 'suspended' | 'revoked';
+
+export interface RegisteredDevice {
+  id: string;
+  deviceName: string;
+  deviceType: string;
+  browserInfo: string;
+  ipAddress: string;
+  requestedUsername?: string | null;
+  assignedUserId?: string | null;
+  assignedUsername?: string | null;
+  assignedDisplayName?: string | null;
+  approvalStatus: DeviceApprovalStatus;
+  isLocalHost: boolean;
+  registeredAt: string;
+  approvedAt?: string | null;
+  approvedBy?: string | null;
+  lastLoginAt?: string | null;
+  lastSeenAt?: string | null;
+  notes?: string | null;
+}
+
+export interface DeviceInvitation {
+  id: string;
+  codeHint: string;
+  label: string;
+  assignedUserId?: string | null;
+  maxUses: number;
+  usesCount: number;
+  expiresAt: string;
+  isRevoked: boolean;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface ActiveSessionInfo {
+  id: string;
+  userId: string;
+  username: string;
+  displayName: string;
+  role: UserRole;
+  deviceId: string;
+  deviceName: string;
+  deviceType: string;
+  ipAddress: string;
+  expiresAt: string;
+  lastActivityAt: string;
+  createdAt: string;
+  isCurrent?: boolean;
+}
+
+export interface NetworkInterfaceInfo {
+  name: string;
+  address: string;
+  netmask: string;
+  kind: 'lan' | 'tailscale' | 'other';
+  url: string;
+}
+
+export interface TailscaleStatusInfo {
+  installed: boolean;
+  running: boolean;
+  ipv4?: string;
+  magicDnsName?: string;
+  tailnetName?: string;
+  accessUrl?: string;
+  note?: string;
+}
+
+export interface StorageDirectoryStat {
+  folder: string;
+  path: string;
+  fileCount: number;
+  totalBytes: number;
+}
+
+export interface ServerConfigState {
+  networkHostingEnabled: boolean;
+  port: number;
+  bindAddress: '0.0.0.0' | '127.0.0.1';
+  remoteAccessEnabled: boolean;
+  tailscaleHttpsUrl?: string;
+  sessionTtlMinutes: number;
+  maxFailedLoginAttempts: number;
+  lockoutMinutes: number;
+  requireTwoFactorForRemote: boolean;
+  requireAuthOnLocalhost: boolean;
+  autoStartOnBoot: boolean;
+  keepRunningInBackground: boolean;
+  firewallConfigured: boolean;
+}
+
+export interface ServerStatusSnapshot {
+  running: boolean;
+  mode: 'standalone' | 'server';
+  hostingEnabled: boolean;
+  boundHost: string;
+  port: number;
+  pid: number;
+  startedAt: string;
+  uptimeSeconds: number;
+  localUrl: string;
+  primaryLanUrl: string | null;
+  lanUrls: string[];
+  interfaces: NetworkInterfaceInfo[];
+  tailscale: TailscaleStatusInfo;
+  activeSocketCount: number;
+  activeSessionCount: number;
+  registeredDeviceCount: number;
+  pendingApprovalCount: number;
+  storageRoot: string;
+  storageStats: StorageDirectoryStat[];
+  config: ServerConfigState;
+  lastError?: string | null;
+}
+
+export interface AuthSessionState {
+  authenticated: boolean;
+  authRequired: boolean;
+  standaloneLocalMode: boolean;
+  needsInitialAdminSetup: boolean;
+  networkHostingEnabled: boolean;
+  isLoopbackRequest: boolean;
+  csrfToken?: string;
+  currentUser?: ChamberUser | null;
+  currentDevice?: {
+    id: string;
+    deviceName: string;
+    deviceType: string;
+    approvalStatus: DeviceApprovalStatus;
+    isLocalHost: boolean;
+  } | null;
+  deviceStatus?: DeviceApprovalStatus | 'unregistered';
+  deviceReason?: string;
+}
+
+export interface DraftVersionEntry {
+  id: string;
+  draftId: string;
+  version: number;
+  editedByUserId: string;
+  editedByUsername: string;
+  changeSummary: string;
+  createdAt: string;
 }
 
 export interface RedactionReport {
@@ -788,6 +989,10 @@ export interface MentionMemoRecord {
   outputArchiveBase64?: string;
   outputArchiveFormat?: TemplateArchiveFormat;
   outputFileName?: string;
+  isProtectedExisting?: boolean;
+  ownerUserId?: string;
+  canEdit?: boolean;
+  canDelete?: boolean;
   createdAt: string;
   updatedAt: string;
 }

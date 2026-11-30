@@ -167,6 +167,7 @@ export const CustomizeChamberModal: React.FC<CustomizeChamberModalProps> = ({
       await onUpdateSettings({ ...settings, customGeminiApiKey: trimmed });
       const resp = await fetch('/api/ai/verify-key', {
         method: 'POST',
+        credentials: 'include',
         headers: buildAiRequestHeaders(undefined, trimmed),
         body: JSON.stringify({ apiKey: trimmed }),
       });

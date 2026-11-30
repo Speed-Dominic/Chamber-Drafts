@@ -8,10 +8,12 @@ import {
   FolderOpen,
   LayoutDashboard,
   Lock,
+  LogOut,
   Menu,
   Moon,
   Scale,
   ScrollText,
+  Server,
   ShieldCheck,
   SlidersHorizontal,
   Sun,
@@ -19,7 +21,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { NavSection, SecuritySettings } from '../types/legal';
+import { AuthSessionState, NavSection, SecuritySettings } from '../types/legal';
 import { AdvocateBandIcon } from './AdvocateBandIcon';
 
 interface SidebarProps {
@@ -28,6 +30,8 @@ interface SidebarProps {
   isOnline: boolean;
   aiConfigured: boolean;
   settings: SecuritySettings;
+  sessionState?: AuthSessionState | null;
+  onLogout?: () => Promise<void>;
   onLockChamber: () => void;
   onToggleTheme: () => void;
   onOpenCustomize: (tab: 'theme' | 'ai') => void;
@@ -61,6 +65,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isOnline,
   aiConfigured,
   settings,
+  sessionState,
+  onLogout,
   onLockChamber,
   onToggleTheme,
   onOpenCustomize,
@@ -68,6 +74,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const isAmoled = settings.theme === 'amoled';
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const currentUser = sessionState?.currentUser;
+  const isAdmin = !currentUser || currentUser.role === 'admin';
 
   const handleNavClick = (section: NavSection) => {
     onSelectSection(section);
@@ -195,6 +203,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
         </div>
 
+        {isAdmin && (
         <button
           type="button"
           onClick={() => onOpenCustomize('ai')}
@@ -212,18 +221,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {aiConfigured ? 'Active' : 'Setup'}
           </span>
         </button>
+        )}
       </div>
 
       {/* Local-First Storage & Connectivity Summary */}
       <div className="px-4 py-4 border-t border-[#182B49] dark:border-[#1A202C] space-y-3 text-xs">
         <div className="flex items-center justify-between text-slate-300">
           <span className="flex items-center gap-2">
-            {isOnline ? (
+            {sessionState?.networkHostingEnabled ? (
+              <Server className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            ) : isOnline ? (
               <Wifi className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
             ) : (
               <WifiOff className="w-3.5 h-3.5 text-amber-400 shrink-0" />
             )}
-            <span>{isOnline ? 'Local + Server Ready' : 'Offline Chamber Mode'}</span>
+            <span>
+              {sessionState?.networkHostingEnabled
+                ? 'Central Server Hosting Active'
+                : isOnline
+                  ? 'Local + Server Ready'
+                  : 'Offline Chamber Mode'}
+            </span>
           </span>
         </div>
 
@@ -241,13 +259,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="pt-2 border-t border-[#182B49] dark:border-[#1A202C] flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="text-xs font-medium text-white truncate">
-              {settings.advocateName}
+              {currentUser && !sessionState?.standaloneLocalMode
+                ? `${currentUser.displayName} (${currentUser.role})`
+                : settings.advocateName}
             </div>
             <div className="text-[11px] text-slate-400 truncate">
-              {settings.chamberLocation}
+              {sessionState?.currentDevice && !sessionState?.standaloneLocalMode
+                ? `${sessionState.currentDevice.deviceName}`
+                : settings.chamberLocation}
             </div>
           </div>
-          {settings.lockEnabled ? (
+          {sessionState && !sessionState.standaloneLocalMode && onLogout ? (
+            <button
+              type="button"
+              onClick={() => void onLogout()}
+              title="Sign Out of Chamber Draft"
+              className="p-2 rounded-lg bg-[#132644] dark:bg-[#0D1119] hover:bg-[#1B3359] dark:hover:bg-[#151B28] text-slate-200 border border-[#243E67] dark:border-[#232B3A] transition-colors shrink-0"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+            </button>
+          ) : settings.lockEnabled ? (
             <button
               type="button"
               onClick={onLockChamber}
@@ -260,7 +291,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <button
               type="button"
               onClick={() => onSelectSection('vault')}
-              title="Configure Chamber Password"
+              title="Vault & Network Access Settings"
               className="p-2 rounded-lg bg-[#132644] dark:bg-[#0D1119] hover:bg-[#1B3359] dark:hover:bg-[#151B28] text-slate-300 border border-[#243E67] dark:border-[#232B3A] transition-colors shrink-0"
             >
               <FileCheck2 className="w-3.5 h-3.5" />

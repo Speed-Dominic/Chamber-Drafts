@@ -14,8 +14,10 @@ import {
   Sun,
   Upload,
   AlertCircle,
+  LogOut,
+  Smartphone,
 } from 'lucide-react';
-import { AuditLogEntry, SecuritySettings } from '../types/legal';
+import { AuditLogEntry, AuthSessionState, SecuritySettings } from '../types/legal';
 import {
   decryptVaultBackup,
   encryptVaultBackup,
@@ -24,12 +26,23 @@ import {
 } from '../services/localVault';
 import { AiServerStatus } from './CustomizeChamberModal';
 import { maskApiKeyPreview } from '../services/aiClient';
+import { NetworkDeviceAccessPanel } from './NetworkDeviceAccessPanel';
+import {
+  changeOwnPassword,
+  disableOwnTotp,
+  setupOwnTotp,
+  verifyOwnTotp,
+} from '../services/centralVaultClient';
 
 interface VaultSecurityViewProps {
   vaultState: VaultState;
   settings: SecuritySettings;
   auditLog: AuditLogEntry[];
   aiServerStatus: AiServerStatus;
+  sessionState?: AuthSessionState | null;
+  onSessionRefresh?: () => Promise<void>;
+  onVaultRefresh?: () => Promise<void>;
+  onLogout?: () => Promise<void>;
   onRefreshAiStatus: (overrideApiKey?: string) => Promise<AiServerStatus>;
   onOpenCustomize: (tab: 'theme' | 'ai') => void;
   onUpdateSettings: (next: SecuritySettings) => Promise<void>;
@@ -47,6 +60,10 @@ export const VaultSecurityView: React.FC<VaultSecurityViewProps> = ({
   settings,
   auditLog,
   aiServerStatus,
+  sessionState,
+  onSessionRefresh,
+  onVaultRefresh,
+  onLogout,
   onRefreshAiStatus,
   onOpenCustomize,
   onUpdateSettings,
@@ -55,6 +72,9 @@ export const VaultSecurityView: React.FC<VaultSecurityViewProps> = ({
   onLogAudit,
 }) => {
   const backupFileRef = useRef<HTMLInputElement | null>(null);
+  const currentUser = sessionState?.currentUser || null;
+  const isAdmin = !currentUser || currentUser.role === 'admin';
+  const isAuthenticatedUser = Boolean(sessionState && !sessionState.standaloneLocalMode && currentUser);
 
   const [advocateName, setAdvocateName] = useState(settings.advocateName);
   const [chamberLocation, setChamberLocation] = useState(settings.chamberLocation);
@@ -68,7 +88,72 @@ export const VaultSecurityView: React.FC<VaultSecurityViewProps> = ({
   const [isTestingApi, setIsTestingApi] = useState(false);
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
 
+  // Self-service password & TOTP 2FA state
+  const [curPwd, setCurPwd] = useState('');
+  const [nextAccountPwd, setNextAccountPwd] = useState('');
+  const [totpSecretData, setTotpSecretData] = useState<{ secret: string; otpauthUri: string } | null>(null);
+  const [totpVerifyCode, setTotpVerifyCode] = useState('');
+  const [totpDisablePwd, setTotpDisablePwd] = useState('');
+
   const isAmoled = settings.theme === 'amoled';
+
+  const handleChangeOwnPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await changeOwnPassword(curPwd, nextAccountPwd);
+      setCurPwd('');
+      setNextAccountPwd('');
+      setNotice({ type: 'success', msg: 'Your Chamber account password has been updated.' });
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        msg: err instanceof Error ? err.message : 'Unable to update password.',
+      });
+    }
+  };
+
+  const handleStartTotpSetup = async () => {
+    try {
+      const data = await setupOwnTotp();
+      setTotpSecretData(data);
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        msg: err instanceof Error ? err.message : 'Unable to start 2FA setup.',
+      });
+    }
+  };
+
+  const handleConfirmTotp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await verifyOwnTotp(totpVerifyCode);
+      setTotpSecretData(null);
+      setTotpVerifyCode('');
+      if (onSessionRefresh) await onSessionRefresh();
+      setNotice({ type: 'success', msg: 'Two-Factor Authentication (TOTP) enabled for your account.' });
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        msg: err instanceof Error ? err.message : 'Invalid 2FA verification code.',
+      });
+    }
+  };
+
+  const handleDisableTotp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await disableOwnTotp(totpDisablePwd);
+      setTotpDisablePwd('');
+      if (onSessionRefresh) await onSessionRefresh();
+      setNotice({ type: 'success', msg: 'Two-Factor Authentication disabled.' });
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        msg: err instanceof Error ? err.message : 'Unable to disable 2FA.',
+      });
+    }
+  };
 
   const handleSaveProfileAndPrivacy = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -218,6 +303,142 @@ export const VaultSecurityView: React.FC<VaultSecurityViewProps> = ({
         </div>
       )}
 
+      {/* Account Session & Self-Service Password / 2FA (for authenticated multi-device users & admins) */}
+      {isAuthenticatedUser && currentUser && (
+        <section className="bg-white dark:bg-[#07090D] border border-slate-200 dark:border-[#1E2533] rounded-xl p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-[#1A202C] pb-3">
+            <div>
+              <h2 className="text-base font-semibold text-[#0A1628] dark:text-slate-100">
+                Signed-In Chamber Account &amp; Two-Factor Security
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                User: <strong>{currentUser.displayName}</strong> (@{currentUser.username}) · Role:{' '}
+                <span className="uppercase font-semibold">{currentUser.role}</span>
+                {sessionState?.currentDevice ? ` · Device: ${sessionState.currentDevice.deviceName}` : ''}
+              </p>
+            </div>
+            {onLogout && (
+              <button
+                type="button"
+                onClick={() => void onLogout()}
+                className="px-3 py-1.5 text-xs font-medium border border-red-300 dark:border-red-900/60 text-red-700 dark:text-red-300 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/30 flex items-center gap-1.5"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                Sign Out
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <form onSubmit={handleChangeOwnPassword} className="space-y-2.5 text-xs">
+              <div className="font-semibold text-[#0A1628] dark:text-slate-200">
+                Change Account Password (Argon2id)
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  type="password"
+                  required
+                  value={curPwd}
+                  onChange={(e) => setCurPwd(e.target.value)}
+                  placeholder="Current password"
+                  className="px-3 py-2 bg-white dark:bg-[#0D1119] border border-slate-300 dark:border-[#232B3A] rounded-lg"
+                />
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  value={nextAccountPwd}
+                  onChange={(e) => setNextAccountPwd(e.target.value)}
+                  placeholder="New password (8+ chars)"
+                  className="px-3 py-2 bg-white dark:bg-[#0D1119] border border-slate-300 dark:border-[#232B3A] rounded-lg"
+                />
+              </div>
+              <button
+                type="submit"
+                className="px-3.5 py-1.5 text-xs font-semibold bg-[#0A1628] dark:bg-[#C59B43] text-white dark:text-black rounded-lg"
+              >
+                Update Account Password
+              </button>
+            </form>
+
+            <div className="space-y-2.5 text-xs">
+              <div className="font-semibold text-[#0A1628] dark:text-slate-200 flex items-center gap-1.5">
+                <Smartphone className="w-3.5 h-3.5 text-[#B4882E] dark:text-[#D4AE5D]" />
+                <span>Two-Factor Authentication (TOTP Authenticator)</span>
+              </div>
+              {currentUser.totpEnabled ? (
+                <form onSubmit={handleDisableTotp} className="flex flex-wrap items-center gap-2">
+                  <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
+                    Active on your account.
+                  </span>
+                  <input
+                    type="password"
+                    required
+                    value={totpDisablePwd}
+                    onChange={(e) => setTotpDisablePwd(e.target.value)}
+                    placeholder="Password to disable 2FA"
+                    className="px-2.5 py-1.5 bg-white dark:bg-[#0D1119] border border-slate-300 dark:border-[#232B3A] rounded-lg"
+                  />
+                  <button
+                    type="submit"
+                    className="px-3 py-1.5 border border-red-300 text-red-700 dark:text-red-300 rounded-lg"
+                  >
+                    Disable 2FA
+                  </button>
+                </form>
+              ) : totpSecretData ? (
+                <form onSubmit={handleConfirmTotp} className="space-y-2">
+                  <div className="p-2 rounded bg-slate-50 dark:bg-[#0D1119] border border-slate-200 dark:border-[#232B3A] font-mono-tabular break-all">
+                    Secret Key: <strong>{totpSecretData.secret}</strong>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      required
+                      maxLength={6}
+                      value={totpVerifyCode}
+                      onChange={(e) => setTotpVerifyCode(e.target.value)}
+                      placeholder="6-digit authenticator code"
+                      className="px-3 py-1.5 font-mono-tabular bg-white dark:bg-[#0D1119] border border-slate-300 dark:border-[#232B3A] rounded-lg"
+                    />
+                    <button
+                      type="submit"
+                      className="px-3 py-1.5 font-semibold bg-emerald-700 text-white rounded-lg"
+                    >
+                      Verify &amp; Enable
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void handleStartTotpSetup()}
+                  className="px-3 py-1.5 border border-slate-300 dark:border-[#232B3A] rounded-lg hover:bg-slate-50 dark:hover:bg-[#111622]"
+                >
+                  Configure 2FA Authenticator
+                </button>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* PART 3: NETWORK & DEVICE ACCESS SUBSECTION (Administrator Only) */}
+      {isAdmin && sessionState && onSessionRefresh && onVaultRefresh && (
+        <NetworkDeviceAccessPanel
+          sessionState={sessionState}
+          onSessionRefresh={onSessionRefresh}
+          onVaultRefresh={onVaultRefresh}
+        />
+      )}
+
+      {!isAdmin && (
+        <section className="bg-white dark:bg-[#07090D] border border-slate-200 dark:border-[#1E2533] rounded-xl p-5 text-xs text-slate-600 dark:text-slate-400">
+          Server configuration, user/device administration, master templates, and security audit logs are restricted to the Chamber Draft administrator on the host Windows PC.
+        </section>
+      )}
+
+      {isAdmin && (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left 6 Cols: Customization, AI Access, Profile & Chamber Lock */}
         <div className="lg:col-span-6 space-y-6">
@@ -571,6 +792,7 @@ export const VaultSecurityView: React.FC<VaultSecurityViewProps> = ({
           </section>
         </div>
       </div>
+      )}
     </div>
   );
 };

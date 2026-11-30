@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@google/genai": "^3.3.0",
+    "@node-rs/argon2": "^2.2.2",
     "@tailwindcss/vite": "^4.3.3",
     "@vitejs/plugin-react": "^6.1.1",
     "docx": "^9.15.3",

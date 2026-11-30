@@ -213,6 +213,7 @@ export const RoughLabView: React.FC<RoughLabViewProps> = ({
 
       const resp = await fetch('/api/ai/refine-rough', {
         method: 'POST',
+        credentials: 'include',
         headers: buildAiRequestHeaders(),
         body: JSON.stringify({
           target,

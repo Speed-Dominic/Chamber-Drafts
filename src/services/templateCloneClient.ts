@@ -86,7 +86,8 @@ export async function applyTemplateFormatEditsOnServer(
 }> {
   const resp = await fetch('/api/template/apply-format-edits', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    headers: buildAiRequestHeaders(),
     body: JSON.stringify({ archiveBase64, fileName, edits }),
   });
   const json = await resp.json();
@@ -238,6 +239,7 @@ export async function inspectTemplateArchiveOnServer(
 }> {
   const resp = await fetch('/api/template/inspect', {
     method: 'POST',
+    credentials: 'include',
     headers: buildAiRequestHeaders(),
     body: JSON.stringify({ archiveBase64, fileName, useAI }),
   });
@@ -1942,6 +1944,7 @@ export async function fitClonePlanWithAI(
 
   const resp = await fetch('/api/template/fit-content', {
     method: 'POST',
+    credentials: 'include',
     headers: buildAiRequestHeaders(),
     body: JSON.stringify({
       court: matter.court,
@@ -2148,6 +2151,7 @@ export async function generateBriefOfCaseWithAI(
 
   const resp = await fetch('/api/ai/brief', {
     method: 'POST',
+    credentials: 'include',
     headers: buildAiRequestHeaders(),
     body: JSON.stringify(payload),
   });
@@ -2247,6 +2251,7 @@ export async function buildAISelectiveClonePlan(
 
   const resp = await fetch('/api/template/ai-selective-plan', {
     method: 'POST',
+    credentials: 'include',
     headers: buildAiRequestHeaders(),
     body: JSON.stringify({
       court: matter.court,
@@ -2691,7 +2696,8 @@ export async function exportClonedTemplateFromServer(
 
   const resp = await fetch('/api/template/clone-export', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    headers: buildAiRequestHeaders(),
     body: JSON.stringify({
       archiveBase64: template.docxBinaryBase64,
       fileName: template.fileName,

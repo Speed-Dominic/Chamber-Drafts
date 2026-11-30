@@ -12,6 +12,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  CopyPlus,
   Download,
   Eye,
   FileCheck,
@@ -36,6 +37,7 @@ import {
 import {
   AnnexureItem,
   CaseMatter,
+  ChamberUser,
   ChronologyEventItem,
   CompilationPaginationManifest,
   CourtFontFamily,
@@ -117,6 +119,7 @@ interface DraftingStudioProps {
   knowledge: KnowledgeNote[];
   settings: SecuritySettings;
   isOnline: boolean;
+  currentUser?: ChamberUser | null;
   initialMatterId?: string;
   initialDraftId?: string;
   initialProceedingId?: string;
@@ -129,6 +132,7 @@ interface DraftingStudioProps {
   };
   onSaveCase: (matter: CaseMatter) => Promise<void>;
   onSaveDraft: (draft: LegalDraft) => Promise<void>;
+  onCopyDraft?: (draftId: string) => Promise<void>;
   onSaveDocument: (doc: GeneratedDocument) => Promise<void>;
   onLogAudit: (
     action: string,
@@ -377,16 +381,19 @@ export const DraftingStudio: React.FC<DraftingStudioProps> = ({
   knowledge,
   settings,
   isOnline,
+  currentUser,
   initialMatterId,
   initialDraftId,
   initialProceedingId,
   initialQuickOptions,
   onSaveCase,
   onSaveDraft,
+  onCopyDraft,
   onSaveDocument,
   onLogAudit,
 }) => {
   const partEditorRef = useRef<HTMLDivElement | null>(null);
+  const [isCopyingDraft, setIsCopyingDraft] = useState(false);
 
   const [matter, setMatter] = useState<CaseMatter>(() => {
     if (initialMatterId) {
@@ -475,6 +482,17 @@ export const DraftingStudio: React.FC<DraftingStudioProps> = ({
 
   const activePart = draftParts.find((p) => p.id === activePartId) || draftParts[0];
   const currentMode: StudioDraftingMode = matter.draftingMode || 'new_case';
+  const isRemoteNonAdmin = Boolean(currentUser && currentUser.role !== 'admin');
+  const isReadOnlyDraft = Boolean(
+    isRemoteNonAdmin &&
+      activeDraft &&
+      (activeDraft.canEdit === false || activeDraft.isProtectedExisting)
+  );
+  const isProtectedMatter = Boolean(
+    isRemoteNonAdmin &&
+      matter.isProtectedExisting &&
+      cases.some((c) => c.id === matter.id)
+  );
 
   // Clean up object URL for PDF preview when modal closes or URL updates
   useEffect(() => {
@@ -483,8 +501,37 @@ export const DraftingStudio: React.FC<DraftingStudioProps> = ({
     };
   }, [previewPdfUrl]);
 
-  // Sync if parent switches matter/shortcut
+  // Sync if parent switches matter/draft/shortcut
   useEffect(() => {
+    if (initialDraftId) {
+      const targetDraft = drafts.find((d) => d.id === initialDraftId);
+      const targetMatter =
+        (initialMatterId && cases.find((c) => c.id === initialMatterId)) ||
+        (targetDraft && cases.find((c) => c.id === targetDraft.matterId));
+      if (targetMatter) {
+        setMatter(hydrateStructuredMatter(targetMatter));
+      }
+      if (targetDraft) {
+        setActiveDraft(targetDraft);
+        setPaginationManifest(targetDraft.paginationManifest);
+        const tpl = templates.find(
+          (t) => t.id === (targetDraft.templateId || targetMatter?.selectedTemplateId)
+        );
+        const nextParts =
+          targetDraft.parts && targetDraft.parts.length > 0
+            ? targetDraft.parts
+            : tpl?.parts && tpl.parts.length > 0
+              ? tpl.parts
+              : createBlankMultiPartStructure();
+        setDraftParts(nextParts);
+        setActivePartId(nextParts.find((p) => p.enabled)?.id || nextParts[0]?.id || 'part-index');
+        setFormattingProfile(
+          targetDraft.formattingProfile || tpl?.pageSetup || DEFAULT_PAGE_SETUP
+        );
+        setStudioNotice(null);
+        return;
+      }
+    }
     if (initialMatterId) {
       const existing = cases.find((c) => c.id === initialMatterId);
       if (existing) {
@@ -1130,18 +1177,36 @@ export const DraftingStudio: React.FC<DraftingStudioProps> = ({
   };
 
   const handleSaveCaseRecord = async () => {
-    const updatedMatter: CaseMatter = {
-      ...matter,
-      title: matter.title.trim() || `${matter.proceedingName} (${matter.caseNumber || 'Draft'})`,
-      updatedAt: new Date().toISOString(),
-    };
-    setMatter(updatedMatter);
-    await onSaveCase(updatedMatter);
-    await onLogAudit('Saved Matter Particulars', 'Case', `Saved case record: ${updatedMatter.title}`);
-    setStudioNotice({
-      type: 'success',
-      message: 'Case record, parties, chronology, and annexures saved privately to local Chamber Vault.',
-    });
+    try {
+      const now = new Date().toISOString();
+      const createNewCopyForRemote = isProtectedMatter;
+      const updatedMatter: CaseMatter = {
+        ...matter,
+        id: createNewCopyForRemote ? `matter-${Date.now()}` : matter.id,
+        isProtectedExisting: createNewCopyForRemote ? false : matter.isProtectedExisting,
+        canEdit: createNewCopyForRemote ? true : matter.canEdit,
+        canDelete: createNewCopyForRemote ? true : matter.canDelete,
+        title: createNewCopyForRemote
+          ? `${(matter.title.trim() || matter.proceedingName)} (Copy)`
+          : matter.title.trim() || `${matter.proceedingName} (${matter.caseNumber || 'Draft'})`,
+        createdAt: createNewCopyForRemote ? now : matter.createdAt,
+        updatedAt: now,
+      };
+      setMatter(updatedMatter);
+      await onSaveCase(updatedMatter);
+      await onLogAudit('Saved Matter Particulars', 'Case', `Saved case record: ${updatedMatter.title}`);
+      setStudioNotice({
+        type: 'success',
+        message: createNewCopyForRemote
+          ? `Saved as a new editable copy "${updatedMatter.title}" without modifying the existing protected case.`
+          : 'Case record, parties, chronology, and annexures saved privately to Chamber Vault.',
+      });
+    } catch (err: unknown) {
+      setStudioNotice({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Unable to save case record.',
+      });
+    }
   };
 
   /**
@@ -1149,6 +1214,13 @@ export const DraftingStudio: React.FC<DraftingStudioProps> = ({
    * CURRENT parts (preserving independent edits made to Memo of Petition, Chronology, and Affidavit).
    */
   const handleRegenerateIndexAndPagination = async () => {
+    if (isReadOnlyDraft) {
+      setStudioNotice({
+        type: 'warning',
+        message: 'Existing chamber drafts are read-only for remote users. Click "Create New Draft from Existing Document" first.',
+      });
+      return;
+    }
     setIsRepaginating(true);
     try {
       const synced = syncCurrentEditorDomToParts().map((p) =>
@@ -1176,6 +1248,11 @@ export const DraftingStudio: React.FC<DraftingStudioProps> = ({
       setStudioNotice({
         type: 'success',
         message: `Index & List of Documents recalculated dynamically across ${compiledResult.paginationManifest.totalPages} total A4 pages.`,
+      });
+    } catch (err: unknown) {
+      setStudioNotice({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Unable to recalculate pagination.',
       });
     } finally {
       setIsRepaginating(false);
@@ -1321,6 +1398,13 @@ export const DraftingStudio: React.FC<DraftingStudioProps> = ({
   };
 
   const handleCompileOffline = async () => {
+    if (isReadOnlyDraft) {
+      setStudioNotice({
+        type: 'warning',
+        message: 'Existing chamber drafts are read-only for remote users. Click "Create New Draft from Existing Document" to edit your own copy.',
+      });
+      return;
+    }
     setIsRepaginating(true);
     try {
       const syncedMatter = syncAnnexuresAndEventsIntoMatter(matter);
@@ -1330,7 +1414,9 @@ export const DraftingStudio: React.FC<DraftingStudioProps> = ({
         updatedAt: new Date().toISOString(),
       };
       setMatter(updatedMatter);
-      await onSaveCase(updatedMatter);
+      if (!isProtectedMatter) {
+        await onSaveCase(updatedMatter);
+      }
 
       if (selectedTemplate?.docxBinaryBase64) {
         const offlineBase = compileMultiPartDraftFromMatter(
@@ -1483,6 +1569,13 @@ export const DraftingStudio: React.FC<DraftingStudioProps> = ({
       return;
     }
 
+    if (isReadOnlyDraft) {
+      setStudioNotice({
+        type: 'warning',
+        message: 'Existing chamber drafts are read-only for remote users. Click "Create New Draft from Existing Document" first.',
+      });
+      return;
+    }
     setIsGeneratingAI(true);
     setStudioNotice(null);
 
@@ -1493,7 +1586,9 @@ export const DraftingStudio: React.FC<DraftingStudioProps> = ({
       updatedAt: new Date().toISOString(),
     };
     setMatter(updatedMatter);
-    await onSaveCase(updatedMatter);
+    if (!isProtectedMatter) {
+      await onSaveCase(updatedMatter);
+    }
 
     try {
       // Exact Uploaded Template Path: AI inspects template blocks, keeps basic format untouched,
@@ -1700,6 +1795,13 @@ export const DraftingStudio: React.FC<DraftingStudioProps> = ({
   };
 
   const handleSaveEditedDraft = async () => {
+    if (isReadOnlyDraft) {
+      setStudioNotice({
+        type: 'warning',
+        message: 'Existing chamber drafts cannot be modified by remote users. Use "Create New Draft from Existing Document" first.',
+      });
+      return;
+    }
     setIsRepaginating(true);
     try {
       const syncedParts = syncCurrentEditorDomToParts();
@@ -1709,7 +1811,9 @@ export const DraftingStudio: React.FC<DraftingStudioProps> = ({
           ...matter,
           updatedAt: now,
         };
-        await onSaveCase(updatedMatter);
+        if (!isProtectedMatter) {
+          await onSaveCase(updatedMatter);
+        }
         const nextDraft: LegalDraft = {
           ...activeDraft,
           parts: syncedParts,
@@ -1747,7 +1851,9 @@ export const DraftingStudio: React.FC<DraftingStudioProps> = ({
         ...matter,
         updatedAt: now,
       };
-      await onSaveCase(updatedMatter);
+      if (!isProtectedMatter) {
+        await onSaveCase(updatedMatter);
+      }
 
       const baseContent = activeDraft?.content || {
         causeTitle: `${matter.court}\n${matter.proceedingName} ${matter.caseNumber}`,
@@ -1798,12 +1904,24 @@ export const DraftingStudio: React.FC<DraftingStudioProps> = ({
         type: 'success',
         message: `Draft v${nextDraft.version} saved & paginated (${paginated.paginationManifest.totalPages} A4 pages).`,
       });
+    } catch (err: unknown) {
+      setStudioNotice({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Unable to save edited draft.',
+      });
     } finally {
       setIsRepaginating(false);
     }
   };
 
   const handleToggleAdvocateApproval = async () => {
+    if (isReadOnlyDraft) {
+      setStudioNotice({
+        type: 'warning',
+        message: 'Existing chamber drafts are read-only for remote users. Create a new draft copy to approve and edit.',
+      });
+      return;
+    }
     const syncedParts = syncCurrentEditorDomToParts();
     const fullText = partsToFullText(syncedParts);
     if (!activeDraft && !fullText.trim()) return;
@@ -1847,20 +1965,27 @@ export const DraftingStudio: React.FC<DraftingStudioProps> = ({
       updatedAt: now,
     };
 
-    setActiveDraft(updatedDraft);
-    await onSaveDraft(updatedDraft);
-    await onLogAudit(
-      nextStatus === 'Advocate Approved' ? 'Advocate Approved Draft' : 'Revoked Draft Approval',
-      'Draft',
-      `${updatedDraft.matterTitle} (v${updatedDraft.version})`
-    );
-    setStudioNotice({
-      type: nextStatus === 'Advocate Approved' ? 'success' : 'warning',
-      message:
-        nextStatus === 'Advocate Approved'
-          ? `Draft approved by ${settings.advocateName} and cleared for court-ready export.`
-          : 'Approval removed; draft returned to Working Draft status.',
-    });
+    try {
+      setActiveDraft(updatedDraft);
+      await onSaveDraft(updatedDraft);
+      await onLogAudit(
+        nextStatus === 'Advocate Approved' ? 'Advocate Approved Draft' : 'Revoked Draft Approval',
+        'Draft',
+        `${updatedDraft.matterTitle} (v${updatedDraft.version})`
+      );
+      setStudioNotice({
+        type: nextStatus === 'Advocate Approved' ? 'success' : 'warning',
+        message:
+          nextStatus === 'Advocate Approved'
+            ? `Draft approved by ${settings.advocateName} and cleared for court-ready export.`
+            : 'Approval removed; draft returned to Working Draft status.',
+      });
+    } catch (err: unknown) {
+      setStudioNotice({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Unable to update approval status.',
+      });
+    }
   };
 
   const handleOpenPreviewModal = async () => {
@@ -2343,6 +2468,40 @@ export const DraftingStudio: React.FC<DraftingStudioProps> = ({
           </button>
         </div>
       </div>
+
+      {isReadOnlyDraft && activeDraft && (
+        <div className="px-4 py-3.5 rounded-xl border bg-amber-50 dark:bg-amber-950/35 border-amber-200 dark:border-amber-800/50 text-amber-950 dark:text-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 text-xs">
+            <Lock className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
+            <div>
+              <div className="font-semibold">
+                Existing Chamber Draft — Read-Only for Remote Users
+              </div>
+              <div className="text-amber-900/90 dark:text-amber-200/80 mt-0.5">
+                You may view and export this existing filing, or create an independent editable draft copy in New Drafts without altering the original.
+              </div>
+            </div>
+          </div>
+          {onCopyDraft && (
+            <button
+              type="button"
+              disabled={isCopyingDraft}
+              onClick={async () => {
+                setIsCopyingDraft(true);
+                try {
+                  await onCopyDraft(activeDraft.id);
+                } finally {
+                  setIsCopyingDraft(false);
+                }
+              }}
+              className="px-3.5 py-2 text-xs font-medium bg-[#0A1628] dark:bg-[#C59B43] hover:bg-[#132644] dark:hover:bg-[#D4AE5D] text-white dark:text-black rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors disabled:opacity-60"
+            >
+              <CopyPlus className="w-3.5 h-3.5" />
+              {isCopyingDraft ? 'Creating Copy...' : 'Create New Draft from Existing Document'}
+            </button>
+          )}
+        </div>
+      )}
 
       {studioNotice && (
         <div
@@ -4179,7 +4338,7 @@ export const DraftingStudio: React.FC<DraftingStudioProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                {!activeDraft?.clonedArchiveBase64 && (
+                {!activeDraft?.clonedArchiveBase64 && !isReadOnlyDraft && (
                   <button
                     type="button"
                     disabled={!hasEnabledDraftContent || isRepaginating}
@@ -4203,28 +4362,32 @@ export const DraftingStudio: React.FC<DraftingStudioProps> = ({
                   <SlidersHorizontal className="w-3.5 h-3.5" />
                   A4 Setup
                 </button>
-                <button
-                  type="button"
-                  onClick={handleToggleAdvocateApproval}
-                  disabled={!hasEnabledDraftContent}
-                  className={`px-2.5 py-1.5 text-xs font-medium rounded-lg border flex items-center gap-1 transition-colors disabled:opacity-40 whitespace-nowrap ${
-                    activeDraft?.approvalStatus === 'Advocate Approved'
-                      ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-700/60 text-emerald-800 dark:text-emerald-300'
-                      : 'bg-white dark:bg-[#0D1119] border-slate-300 dark:border-[#232B3A] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#131926]'
-                  }`}
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  {activeDraft?.approvalStatus === 'Advocate Approved' ? 'Approved' : 'Approve'}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSaveEditedDraft}
-                  disabled={!hasEnabledDraftContent || isRepaginating}
-                  className="px-3 py-1.5 text-xs font-medium bg-[#0A1628] dark:bg-[#C59B43] text-white dark:text-black rounded-lg hover:bg-[#132644] dark:hover:bg-[#D4AE5D] disabled:opacity-40 flex items-center gap-1 whitespace-nowrap transition-colors"
-                >
-                  <Save className="w-3.5 h-3.5" />
-                  Save
-                </button>
+                {!isReadOnlyDraft && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleToggleAdvocateApproval}
+                      disabled={!hasEnabledDraftContent}
+                      className={`px-2.5 py-1.5 text-xs font-medium rounded-lg border flex items-center gap-1 transition-colors disabled:opacity-40 whitespace-nowrap ${
+                        activeDraft?.approvalStatus === 'Advocate Approved'
+                          ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-700/60 text-emerald-800 dark:text-emerald-300'
+                          : 'bg-white dark:bg-[#0D1119] border-slate-300 dark:border-[#232B3A] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#131926]'
+                      }`}
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      {activeDraft?.approvalStatus === 'Advocate Approved' ? 'Approved' : 'Approve'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSaveEditedDraft}
+                      disabled={!hasEnabledDraftContent || isRepaginating}
+                      className="px-3 py-1.5 text-xs font-medium bg-[#0A1628] dark:bg-[#C59B43] text-white dark:text-black rounded-lg hover:bg-[#132644] dark:hover:bg-[#D4AE5D] disabled:opacity-40 flex items-center gap-1 whitespace-nowrap transition-colors"
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      Save
+                    </button>
+                  </>
+                )}
               </div>
             </div>
 
@@ -4576,9 +4739,13 @@ export const DraftingStudio: React.FC<DraftingStudioProps> = ({
             <div className="p-4 bg-slate-200/70 dark:bg-[#05070A]">
               <div
                 ref={partEditorRef}
-                contentEditable
+                contentEditable={!isReadOnlyDraft}
                 suppressContentEditableWarning
-                onInput={(e) => updateActivePartHtml(e.currentTarget.innerHTML)}
+                onInput={(e) => {
+                  if (!isReadOnlyDraft) {
+                    updateActivePartHtml(e.currentTarget.innerHTML);
+                  }
+                }}
                 className="court-sheet bg-white border border-slate-300 dark:border-[#232B3A] shadow-sm min-h-[480px] max-h-[660px] overflow-y-auto focus:outline-none text-[#111827]"
                 style={{
                   fontFamily: `"${formattingProfile.fontFamily}", "Liberation Serif", "Noto Sans Devanagari", Georgia, serif`,

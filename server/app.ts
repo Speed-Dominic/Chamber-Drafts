@@ -8,6 +8,10 @@ import {
   inspectTemplateArchive,
   type TemplateFormatEditPayload,
 } from './templateCloner.ts';
+import { ChamberStorageManager } from './storage.ts';
+import { ChamberDatabase } from './db.ts';
+import { ChamberServerController } from './networkManager.ts';
+import { mountCentralRoutes } from './centralRoutes.ts';
 import type {
   CloneEditOperation,
   MentionMemoFieldKey,
@@ -40,7 +44,8 @@ type AiKeySource = 'chamber_app' | 'server_env' | 'none';
 
 function resolveApiKeySource(
   req?: express.Request,
-  explicitKey?: string
+  explicitKey?: string,
+  dbFallbackKey?: string
 ): { apiKey?: string; source: AiKeySource } {
   const cleanedExplicit = typeof explicitKey === 'string' ? explicitKey.trim() : '';
   if (cleanedExplicit && cleanedExplicit !== 'MY_GEMINI_API_KEY') {
@@ -53,6 +58,11 @@ function resolveApiKeySource(
     return { apiKey: cleanedHeader, source: 'chamber_app' };
   }
 
+  const dbKey = typeof dbFallbackKey === 'string' ? dbFallbackKey.trim() : '';
+  if (dbKey && dbKey !== 'MY_GEMINI_API_KEY') {
+    return { apiKey: dbKey, source: 'chamber_app' };
+  }
+
   const envKey = process.env.GEMINI_API_KEY?.trim();
   if (envKey && envKey !== 'MY_GEMINI_API_KEY') {
     return { apiKey: envKey, source: 'server_env' };
@@ -61,8 +71,12 @@ function resolveApiKeySource(
   return { source: 'none' };
 }
 
-function createGeminiClient(req?: express.Request, explicitKey?: string): GoogleGenAI | null {
-  const { apiKey } = resolveApiKeySource(req, explicitKey);
+function createGeminiClient(
+  req?: express.Request,
+  explicitKey?: string,
+  dbFallbackKey?: string
+): GoogleGenAI | null {
+  const { apiKey } = resolveApiKeySource(req, explicitKey, dbFallbackKey);
   if (!apiKey) {
     return null;
   }
@@ -76,24 +90,55 @@ function createGeminiClient(req?: express.Request, explicitKey?: string): Google
   });
 }
 
-export function createApiApp(): express.Express {
+export interface CreateApiAppOptions {
+  dataDir?: string;
+  defaultPort?: number;
+}
+
+export function createApiApp(options?: CreateApiAppOptions): express.Express {
   const app = express();
   app.use(express.json({ limit: '30mb' }));
 
+  const resolvedDataDir =
+    options?.dataDir ||
+    process.env.CHAMBER_DATA_DIR ||
+    (process.env.VERCEL ? '/tmp/Chamber Draft' : undefined);
+  const storage = new ChamberStorageManager(resolvedDataDir);
+  const db = new ChamberDatabase(storage);
+  const defaultPort = options?.defaultPort || Number(process.env.PORT) || 3000;
+  const serverController = new ChamberServerController(storage, db, defaultPort);
+
+  app.locals.chamberRuntime = {
+    storage,
+    db,
+    serverController,
+  };
+
+  const { requireAuth, requireAdmin } = mountCentralRoutes(app, {
+    db,
+    storage,
+    serverController,
+  });
+
+  const getServerFallbackGeminiKey = () => db.getSettings().customGeminiApiKey;
+
   app.get('/api/health', (req, res) => {
-    const { apiKey, source } = resolveApiKeySource(req);
+    const { apiKey, source } = resolveApiKeySource(req, undefined, getServerFallbackGeminiKey());
     const aiConfigured = Boolean(apiKey);
+    const config = serverController.getConfig();
     res.json({
       status: 'ok',
       aiConfigured,
       keySource: source,
       mode: process.env.NODE_ENV === 'production' ? 'production' : 'development',
+      networkHostingEnabled: config.networkHostingEnabled,
+      serverRunning: serverController.isLanAccessAllowedOnPrimaryPort(),
     });
   });
 
-  app.post('/api/ai/verify-key', async (req, res) => {
+  app.post('/api/ai/verify-key', requireAdmin, async (req, res) => {
     const candidateKey = typeof req.body?.apiKey === 'string' ? req.body.apiKey : undefined;
-    const { apiKey, source } = resolveApiKeySource(req, candidateKey);
+    const { apiKey, source } = resolveApiKeySource(req, candidateKey, getServerFallbackGeminiKey());
     if (!apiKey) {
       res.status(400).json({
         ok: false,
@@ -103,7 +148,7 @@ export function createApiApp(): express.Express {
       return;
     }
 
-    const ai = createGeminiClient(req, candidateKey);
+    const ai = createGeminiClient(req, candidateKey, getServerFallbackGeminiKey());
     if (!ai) {
       res.status(400).json({
         ok: false,
@@ -134,8 +179,8 @@ export function createApiApp(): express.Express {
     }
   });
 
-  app.post('/api/ai/draft', async (req, res) => {
-    const ai = createGeminiClient(req);
+  app.post('/api/ai/draft', requireAuth, async (req, res) => {
+    const ai = createGeminiClient(req, undefined, getServerFallbackGeminiKey());
     if (!ai) {
       res.status(503).json({
         error:
@@ -277,8 +322,8 @@ ${payload.advocateInstructions || 'None'}
     }
   });
 
-  app.post('/api/ai/refine-rough', async (req, res) => {
-    const ai = createGeminiClient(req);
+  app.post('/api/ai/refine-rough', requireAuth, async (req, res) => {
+    const ai = createGeminiClient(req, undefined, getServerFallbackGeminiKey());
     if (!ai) {
       res.status(503).json({
         error:
@@ -409,8 +454,8 @@ STRICT RULES:
     }
   });
 
-  app.post('/api/ai/brief', async (req, res) => {
-    const ai = createGeminiClient(req);
+  app.post('/api/ai/brief', requireAuth, async (req, res) => {
+    const ai = createGeminiClient(req, undefined, getServerFallbackGeminiKey());
     if (!ai) {
       res.status(503).json({
         error:
@@ -509,7 +554,7 @@ REQUIREMENTS:
     }
   });
 
-  app.post('/api/template/inspect', async (req, res) => {
+  app.post('/api/template/inspect', requireAuth, async (req, res) => {
     const { archiveBase64, fileName, useAI } = req.body || {};
     if (!archiveBase64 || !fileName) {
       res.status(400).json({ error: 'archiveBase64 and fileName are required.' });
@@ -521,7 +566,7 @@ REQUIREMENTS:
       const inspected = await inspectTemplateArchive(buffer, String(fileName));
       let blueprint = inspected.blueprint;
 
-      const ai = useAI !== false ? createGeminiClient(req) : null;
+      const ai = useAI !== false ? createGeminiClient(req, undefined, getServerFallbackGeminiKey()) : null;
       if (ai && blueprint.nodes.length > 0) {
         try {
           const validRoles: TemplateSlotRole[] = [
@@ -645,8 +690,8 @@ REQUIREMENTS:
     }
   });
 
-  app.post('/api/template/fit-content', async (req, res) => {
-    const ai = createGeminiClient(req);
+  app.post('/api/template/fit-content', requireAuth, async (req, res) => {
+    const ai = createGeminiClient(req, undefined, getServerFallbackGeminiKey());
     if (!ai) {
       res.status(503).json({
         error:
@@ -728,8 +773,8 @@ CRITICAL RULES:
     }
   });
 
-  app.post('/api/template/ai-selective-plan', async (req, res) => {
-    const ai = createGeminiClient(req);
+  app.post('/api/template/ai-selective-plan', requireAuth, async (req, res) => {
+    const ai = createGeminiClient(req, undefined, getServerFallbackGeminiKey());
     if (!ai) {
       res.status(503).json({
         error:
@@ -879,7 +924,7 @@ ${JSON.stringify(chunk)}
     }
   });
 
-  app.post('/api/template/clone-export', async (req, res) => {
+  app.post('/api/template/clone-export', requireAuth, async (req, res) => {
     const {
       archiveBase64,
       fileName,
@@ -928,7 +973,7 @@ ${JSON.stringify(chunk)}
     }
   });
 
-  app.post('/api/template/apply-format-edits', async (req, res) => {
+  app.post('/api/template/apply-format-edits', requireAdmin, async (req, res) => {
     const { archiveBase64, fileName, edits } = req.body || {};
     if (!archiveBase64 || !fileName) {
       res.status(400).json({ error: 'archiveBase64 and fileName are required.' });
@@ -956,7 +1001,7 @@ ${JSON.stringify(chunk)}
     }
   });
 
-  app.post('/api/mention-memo/inspect', async (req, res) => {
+  app.post('/api/mention-memo/inspect', requireAuth, async (req, res) => {
     const { archiveBase64, fileName, useAI } = req.body || {};
     if (!archiveBase64 || !fileName) {
       res.status(400).json({ error: 'archiveBase64 and fileName are required.' });
@@ -1308,7 +1353,7 @@ ${JSON.stringify(chunk)}
       });
 
       // Optional Cloud AI refinement for tricky custom Mention Memo layouts
-      const ai = useAI !== false ? createGeminiClient(req) : null;
+      const ai = useAI !== false ? createGeminiClient(req, undefined, getServerFallbackGeminiKey()) : null;
       if (ai && nodes.length > 0 && nodes.length <= 120) {
         try {
           const validKeys: MentionMemoFieldKey[] = [
@@ -1433,8 +1478,8 @@ ${JSON.stringify(chunk)}
     }
   });
 
-  app.post('/api/mention-memo/polish-urgency', async (req, res) => {
-    const ai = createGeminiClient(req);
+  app.post('/api/mention-memo/polish-urgency', requireAuth, async (req, res) => {
+    const ai = createGeminiClient(req, undefined, getServerFallbackGeminiKey());
     if (!ai) {
       res.status(503).json({
         error:

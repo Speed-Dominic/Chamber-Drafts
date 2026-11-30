@@ -1,6 +1,15 @@
 const GEMINI_KEY_STORAGE_KEY = 'chamber-draft-gemini-api-key';
 
 let inMemoryCustomGeminiKey = '';
+let inMemoryCsrfToken = '';
+
+export function setCurrentCsrfToken(token?: string | null): void {
+  inMemoryCsrfToken = (token || '').trim();
+}
+
+export function getCurrentCsrfToken(): string {
+  return inMemoryCsrfToken;
+}
 
 export function getStoredGeminiApiKey(): string {
   if (inMemoryCustomGeminiKey) {
@@ -45,6 +54,10 @@ export function buildAiRequestHeaders(
     headers['x-gemini-api-key'] = effectiveKey;
   }
 
+  if (inMemoryCsrfToken) {
+    headers['X-CSRF-Token'] = inMemoryCsrfToken;
+  }
+
   return headers;
 }
 
@@ -54,3 +67,4 @@ export function maskApiKeyPreview(apiKey?: string): string {
   if (cleaned.length <= 10) return '••••••••';
   return `${cleaned.slice(0, 6)}••••••${cleaned.slice(-4)}`;
 }
+
